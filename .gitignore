@@ -1,0 +1,8 @@
+.DS_Store
+.AppleDouble
+*.xcuserstate
+DerivedData/
+.build/
+macOS/GoogleService-Info.plist
+functions/node_modules/
+web/node_modules/

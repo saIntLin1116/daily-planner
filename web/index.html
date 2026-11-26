@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#181D26">
+  <title>日常誌｜個人行程與任務管理</title>
+  <link rel="stylesheet" href="style.css?v=planner-disclosure-info-icon-20261126-2">
+  <script type="module" src="script.js?v=planner-disclosure-info-icon-20261126-2"></script>
+</head>
+<body>
+  <main class="page-shell">
+    <header class="topbar">
+      <a class="brand" href="#top" aria-label="日常誌首頁"><span class="brand-mark" aria-hidden="true">日</span><span>日常誌</span></a>
+      <div class="account-area">
+        <span class="auth-message" id="auth-message" role="status" aria-live="polite">正在連線…</span>
+        <span class="user-name" id="user-name"></span>
+        <button class="auth-button" id="auth-button" type="button" disabled>使用 Google 登入</button>
+        <button class="auth-button is-secondary" id="sign-out-button" type="button" hidden>登出</button>
+      </div>
+    </header>
+
+    <section class="intro" id="top" aria-labelledby="page-title">
+      <div class="intro-copy">
+        <h1 id="page-title">今天，也一步一步來。</h1>
+        <p class="eyebrow">MY DAILY PLANNER</p>
+        <p class="intro-subtitle">整理行程、完成待辦，留一點空間給自己。</p>
+      </div>
+      <div class="date-card">
+        <time id="today-date" datetime="">載入日期中</time>
+      </div>
+    </section>
+
+    <section class="login-prompt" id="login-prompt" aria-live="polite">
+      <h2>先登入，安全查看你的行程與待辦</h2>
+      <p>登入後，這些資料只會連到你的帳號。</p>
+    </section>
+
+    <div class="app-content" id="dashboard-grid" hidden>
+      <section class="xp-card" aria-labelledby="xp-title">
+        <span class="xp-card-gauge" aria-hidden="true"></span>
+        <div class="xp-card-heading">
+          <div><p class="section-kicker">YOUR PROGRESS</p><h3 id="xp-title">LV <span id="xp-level">1</span></h3></div>
+          <strong class="xp-total" id="xp-total">0 XP</strong>
+        </div>
+        <progress class="xp-progress" id="xp-progress" max="100" value="0" aria-label="升級進度"></progress>
+        <p class="xp-progress-label" id="xp-progress-label">0 / 100 XP</p>
+        <p class="xp-completions" id="xp-completions">已記錄完成 0 項待辦</p>
+        <details class="xp-history">
+          <summary>查看最近完成紀錄</summary>
+          <ul id="xp-history-list" aria-live="polite"></ul>
+          <p id="xp-history-empty">還沒有完成紀錄。</p>
+        </details>
+      </section>
+      <nav class="main-nav" aria-label="主要頁面">
+        <button class="nav-button" type="button" data-view="inbox" aria-pressed="false"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 20 20"><path d="M5 3.5h10a1.5 1.5 0 0 1 1.5 1.5v11.5H3.5V5A1.5 1.5 0 0 1 5 3.5Z"/><path d="M7 7h6M7 10h6M7 13h4"/></svg><span class="nav-label">清單</span><span id="inbox-nav-count">0</span></button>
+        <button class="nav-button is-active" type="button" data-view="today" aria-pressed="true"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.7 1.8"/></svg><span class="nav-label">今日</span></button>
+        <button class="nav-button" type="button" data-view="calendar" aria-pressed="false"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="4.5" width="14" height="12" rx="2"/><path d="M6.5 3v3M13.5 3v3M3.5 8h13M7 11h.01M10 11h.01M13 11h.01M7 14h.01M10 14h.01"/></svg><span class="nav-label">行事曆</span></button>
+      </nav>
+
+      <section class="workspace-view" id="today-view" aria-labelledby="today-view-title">
+        <div class="section-heading page-heading">
+          <div><p class="section-kicker" id="planner-day-kicker">YOUR DAY</p><div class="today-heading-line"><h2 id="today-view-title">今日要推進的事</h2><time class="today-current-time" id="today-page-clock" aria-label="目前時間"></time></div><time class="today-current-date" id="today-page-date" aria-label="今日日期"></time></div>
+        </div>
+        <nav class="planner-day-switcher" aria-label="今日頁日期">
+          <button class="planner-day-button" id="planner-yesterday" type="button">昨天</button>
+          <button class="planner-day-button is-selected" id="planner-today" type="button" aria-current="date">今天</button>
+          <button class="planner-day-button" id="planner-tomorrow" type="button">明天</button>
+        </nav>
+        <section class="panel today-timeline-panel" aria-labelledby="today-timeline-title">
+          <div class="section-heading today-timeline-heading">
+            <div>
+              <p class="section-kicker" id="planner-timeline-kicker">TODAY TIMELINE</p>
+              <h3 id="today-timeline-title">今日時間線</h3>
+              <p class="today-timeline-description">拖曳待辦可安排在行程之間；沿用行事曆時間，空檔不足時會提示。</p>
+            </div>
+            <div class="today-timeline-counts"><span class="count-pill" id="today-count">0 項待辦</span><span class="count-pill" id="today-schedule-count">0 個行程</span><button class="small-button timeline-completed-toggle" id="toggle-completed-timeline" type="button" aria-pressed="true" hidden>隱藏已完成</button></div>
+          </div>
+          <p class="empty-message" id="today-empty" hidden>今天還沒有待辦，可以從清單加入。</p>
+          <p class="empty-message today-event-empty" id="today-event-empty" hidden>今天沒有行事曆行程。</p>
+          <ol class="today-timeline-list" id="today-task-list" aria-live="polite"></ol>
+          <details class="older-snapshots-panel" id="older-snapshots-panel" hidden>
+            <summary>查看更早以前的快照</summary>
+            <div class="older-snapshots-content">
+              <p id="older-snapshots-status" role="status">展開後載入已保存的歷史日期。</p>
+              <ul class="older-snapshots-list" id="older-snapshots-list"></ul>
+              <button class="small-button" id="older-snapshots-more" type="button" hidden>載入更早日期</button>
+            </div>
+          </details>
+          <details class="tomorrow-inbox-picker" id="tomorrow-inbox-picker" hidden>
+            <summary id="tomorrow-inbox-summary">從清單加入明日</summary>
+            <div class="tomorrow-inbox-content">
+              <p>選擇要安排到明日時間線的待辦。</p>
+              <ul class="tomorrow-inbox-list" id="tomorrow-inbox-list" aria-live="polite"></ul>
+              <p class="empty-message" id="tomorrow-inbox-empty" hidden>清單目前沒有可加入明日的待辦。</p>
+            </div>
+          </details>
+        </section>
+        <section class="panel ai-plan-panel" id="ai-plan-panel" aria-labelledby="ai-plan-title">
+          <div class="section-heading form-heading">
+            <div><p class="section-kicker">GEMINI ASSISTANT</p><h3 id="ai-plan-title">今日規劃建議</h3></div>
+            <span class="sparkle" aria-hidden="true">✳</span>
+          </div>
+          <details class="ai-plan-disclosure">
+            <summary>Gemini 使用資料與建議範圍</summary>
+            <p>按下按鈕後，會將所選日期待辦、未安排清單待辦的必要欄位（包含重要度），以及當日行程的名稱、時間和類別送到 Google Gemini。備註不會送出。Gemini 會建議待辦順序、行程間位置，並挑選適合加入該日的清單待辦；確認後按「採用 AI 建議」才會更新。固定行程時間不會變更，待辦不會加入行事曆。</p>
+          </details>
+          <button class="small-button is-primary" id="generate-plan-button" type="button" disabled>整理今日安排</button>
+          <p class="ai-plan-feedback" id="ai-plan-feedback" role="status" aria-live="polite">載入今日資料後即可產生建議。</p>
+          <div class="ai-plan-results" id="ai-plan-results" hidden aria-live="polite">
+            <p class="ai-plan-summary" id="ai-plan-summary"></p>
+            <h4>建議優先順序</h4>
+            <ol class="ai-plan-priorities" id="ai-plan-priorities"></ol>
+            <h4>今日安排小提醒</h4>
+            <ul class="ai-plan-suggestions" id="ai-plan-suggestions"></ul>
+            <p class="ai-plan-apply-hint">採用後只保存待辦在今日時間線中的順序與行程間位置；待辦預估時長不變，空檔不足仍會顯示提醒。</p>
+            <button class="small-button is-primary ai-plan-apply-button" id="adopt-ai-plan-button" type="button" hidden disabled>採用 AI 建議</button>
+          </div>
+        </section>
+        <details class="completed-panel">
+          <summary>今日頁完成紀錄 <span id="today-completed-count">0</span></summary>
+          <ul class="task-list task-list-large" id="today-completed-list" aria-live="polite"></ul>
+          <p class="empty-message" id="today-completed-empty" hidden>今日頁還沒有完成的待辦。</p>
+          <button class="small-button completion-more-button" id="today-completed-more" type="button" data-action="show-more-completions" data-source="today" hidden>顯示更多</button>
+        </details>
+      </section>
+
+      <section class="workspace-view" id="inbox-view" aria-labelledby="inbox-title" hidden>
+        <div class="section-heading page-heading">
+          <div><p class="section-kicker">TASK LIST</p><h2 id="inbox-title">清單</h2></div>
+          <span class="count-pill" id="inbox-count">0 項未安排</span>
+        </div>
+        <p class="section-description">先記下要做的事，之後再挑選哪些要放進今天。</p>
+        <form class="task-form inbox-form" id="task-form">
+          <label class="visually-hidden" for="task-name">任務名稱</label>
+          <input id="task-name" name="task-name" type="text" maxlength="120" placeholder="新增一項待辦…" required>
+          <label class="visually-hidden" for="task-importance">重要度</label>
+          <select id="task-importance" name="task-importance" aria-label="待辦重要度">
+            <option value="none" selected>無</option>
+            <option value="high">高重要度</option>
+            <option value="medium">中重要度</option>
+            <option value="low">低重要度</option>
+          </select>
+          <button type="submit" class="task-add-button" aria-label="新增至清單">＋</button>
+        </form>
+        <p class="form-feedback" id="task-feedback" aria-live="polite"></p>
+        <ul class="task-list task-list-large" id="inbox-task-list" aria-live="polite"></ul>
+        <p class="empty-message" id="inbox-empty" hidden>清單目前是空的。</p>
+        <details class="completed-panel">
+          <summary>清單頁完成紀錄 <span id="inbox-completed-count">0</span></summary>
+          <ul class="task-list task-list-large" id="inbox-completed-list" aria-live="polite"></ul>
+          <p class="empty-message" id="inbox-completed-empty" hidden>清單頁還沒有完成的待辦。</p>
+          <button class="small-button completion-more-button" id="inbox-completed-more" type="button" data-action="show-more-completions" data-source="inbox" hidden>顯示更多</button>
+        </details>
+      </section>
+
+      <section class="workspace-view" id="calendar-view" aria-labelledby="calendar-title" hidden>
+        <div class="section-heading page-heading">
+          <div><p class="section-kicker">CALENDAR</p><h2 id="calendar-title">行事曆</h2></div>
+          <time class="count-pill" id="calendar-date"></time>
+        </div>
+        <section class="panel calendar-panel" aria-label="月曆">
+          <div class="calendar-toolbar">
+            <button class="calendar-nav-button" id="calendar-prev" type="button" aria-label="上個月">‹</button>
+            <h3 id="calendar-month-title"></h3>
+            <button class="calendar-nav-button" id="calendar-next" type="button" aria-label="下個月">›</button>
+            <button class="small-button calendar-today-button" id="calendar-today" type="button">回到今天</button>
+          </div>
+          <div class="calendar-weekdays" aria-hidden="true">
+            <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+          </div>
+          <div class="calendar-grid" id="calendar-grid" role="grid" aria-label="月曆日期"></div>
+          <section class="selected-day" aria-labelledby="selected-date-title">
+            <div class="section-heading selected-day-heading">
+              <div><p class="section-kicker">DAILY SCHEDULE</p><h3 id="selected-date-title"></h3></div>
+              <span class="count-pill" id="schedule-count">0 個安排</span>
+            </div>
+            <ol class="schedule-list" id="schedule-list" aria-live="polite"></ol>
+            <p class="empty-message" id="schedule-empty" hidden>這天還沒有行程。</p>
+          </section>
+        </section>
+        <section class="panel form-panel" aria-labelledby="form-title">
+          <div class="section-heading form-heading">
+            <div><p class="section-kicker">MAKE A PLAN</p><h3 id="form-title">新增行程</h3></div>
+            <span class="sparkle" aria-hidden="true">✳</span>
+          </div>
+          <form id="schedule-form">
+            <div class="form-row">
+              <div class="field"><label for="event-name">行程名稱</label><input id="event-name" name="event-name" type="text" maxlength="120" placeholder="例如：和朋友喝咖啡" required></div>
+              <div class="field"><label for="event-date">日期</label><input id="event-date" name="event-date" type="date" required></div>
+            </div>
+            <div class="repeat-settings">
+              <div class="field"><label for="event-repeat-frequency">重複</label><select id="event-repeat-frequency" name="event-repeat-frequency"><option value="none">不重複</option><option value="weekly">每週</option><option value="custom">自訂頻率</option></select></div>
+              <div class="form-row repeat-custom-fields" id="event-repeat-custom-fields" hidden>
+                <div class="field"><label for="event-repeat-interval">每隔</label><input id="event-repeat-interval" type="number" min="1" max="366" value="1"></div>
+                <div class="field"><label for="event-repeat-unit">頻率單位</label><select id="event-repeat-unit"><option value="day">天</option><option value="week">週</option><option value="month">月</option></select></div>
+              </div>
+              <div class="field repeat-until-field" id="event-repeat-until-field" hidden><label for="event-repeat-until">重複至</label><input id="event-repeat-until" type="date"></div>
+              <p class="field-hint repeat-hint" id="event-repeat-hint" hidden>每次重複會建立獨立行程，可分別編輯或刪除。</p>
+            </div>
+            <div class="form-row category-row">
+              <div class="field"><label for="event-category">行程類別</label><div class="category-select-control"><select id="event-category" name="event-category" required><option value="課業">課業</option><option value="工作">工作</option><option value="生活">生活</option><option value="社交">社交</option><option value="其他" selected>其他</option></select><button class="small-button category-add-button" id="add-event-category" type="button">新增</button><button class="small-button category-add-button" id="manage-event-categories" type="button">管理</button></div></div>
+              <div class="field category-color-field"><label for="event-category-color">類別顏色</label><input id="event-category-color" name="event-category-color" type="color" value="#85858b" aria-label="選擇類別顏色"></div>
+            </div>
+            <p class="field-hint">建立新類別時選擇顏色；之後使用同一類別會沿用此色。</p>
+            <label class="all-day-option" for="event-all-day"><input id="event-all-day" name="event-all-day" type="checkbox"> 全天行程</label>
+            <div class="form-row event-time-fields" id="event-time-fields">
+              <div class="field"><label for="event-start-time">開始時間</label><div class="time-input-group"><input id="event-start-time" name="event-start-time" type="text" inputmode="numeric" maxlength="5" placeholder="09:30" required><button class="time-picker-trigger" type="button" data-time-target="event-start-time">選時間</button></div></div>
+              <div class="field"><label for="event-end-time">結束時間 <span class="optional">留空預設一小時</span></label><div class="time-input-group"><input id="event-end-time" name="event-end-time" type="text" inputmode="numeric" maxlength="5" placeholder="10:30"><button class="time-picker-trigger" type="button" data-time-target="event-end-time">選時間</button></div></div>
+              <p class="field-hint time-format-hint">可輸入 0930 或 13（會成為 13:00），也可用滾動選單挑選。</p>
+            </div>
+            <div class="field"><label for="event-note">備註 <span class="optional">選填</span></label><input id="event-note" name="event-note" type="text" maxlength="240" placeholder="地點或想記下的小提醒"></div>
+            <button class="submit-button" type="submit"><span aria-hidden="true">＋</span> 加入行程</button>
+            <p class="form-feedback" id="form-feedback" aria-live="polite"></p>
+          </form>
+        </section>
+      </section>
+    </div>
+
+    <button class="gemini-chat-launcher" id="gemini-chat-launcher" type="button" hidden aria-haspopup="dialog" aria-controls="gemini-chat-dialog">
+      <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="M5 18.5 3.8 21l3.7-1.1a9 9 0 1 0-2.5-1.4Z"/><path d="M8 10h8M8 14h5"/></svg>
+      <span>Gemini 對話</span>
+    </button>
+    <dialog class="gemini-chat-dialog" id="gemini-chat-dialog" aria-labelledby="gemini-chat-title">
+      <section class="gemini-chat-panel">
+        <header class="gemini-chat-header">
+          <div>
+            <p class="section-kicker">GEMINI CHAT</p>
+            <h2 id="gemini-chat-title">和 Gemini 聊聊</h2>
+          </div>
+          <div class="gemini-chat-header-actions">
+            <button class="small-button gemini-chat-clear" id="gemini-chat-clear" type="button" disabled>清除對話</button>
+            <button class="delete-button gemini-chat-close" id="gemini-chat-close" type="button" aria-label="關閉 Gemini 對話">×</button>
+          </div>
+        </header>
+        <p class="gemini-chat-disclosure">只會傳送你輸入的文字和最近 8 輪對話，不會讀取或修改今日待辦、行程，也不會寫入 Firestore。重新整理或登出後，對話會清除。</p>
+        <div class="gemini-chat-messages" id="gemini-chat-messages" role="log" aria-label="Gemini 對話內容" aria-live="polite" aria-relevant="additions text">
+          <p class="gemini-chat-welcome" id="gemini-chat-welcome">嗨！你可以問我時間管理、待辦拆解或一般問題。若要我參考行程，請在訊息中自行提供相關內容。</p>
+        </div>
+        <p class="gemini-chat-status" id="gemini-chat-status" role="status" aria-live="polite"></p>
+        <form class="gemini-chat-form" id="gemini-chat-form">
+          <label class="visually-hidden" for="gemini-chat-input">輸入訊息</label>
+          <textarea id="gemini-chat-input" name="message" rows="2" maxlength="2000" placeholder="輸入訊息…（最多 2,000 字）" required></textarea>
+          <div class="gemini-chat-form-footer">
+            <span>AI 回覆可能不完全正確，請自行判斷。</span>
+            <button class="small-button is-primary" id="gemini-chat-send" type="submit">送出</button>
+          </div>
+        </form>
+      </section>
+    </dialog>
+
+    <dialog class="edit-dialog" id="task-edit-dialog" aria-labelledby="edit-dialog-title">
+      <form id="task-edit-form">
+        <div class="section-heading">
+          <div><p class="section-kicker">EDIT TASK</p><h2 id="edit-dialog-title">編輯任務</h2></div>
+          <button class="delete-button dialog-close" id="close-edit-dialog" type="button" aria-label="取消編輯">×</button>
+        </div>
+        <div class="field"><label for="edit-task-name">任務名稱</label><input id="edit-task-name" maxlength="120" required></div>
+        <div class="field"><label for="edit-task-importance">重要度</label><select id="edit-task-importance"><option value="none">無</option><option value="high">高</option><option value="medium">中</option><option value="low">低</option></select></div>
+        <div class="form-row">
+          <div class="field"><label for="edit-task-due">截止日期 <span class="optional">選填</span></label><input id="edit-task-due" type="date"></div>
+          <div class="field"><label for="edit-task-estimate">預估分鐘 <span class="optional">選填</span></label><input id="edit-task-estimate" type="number" min="1" max="1440" step="1" inputmode="numeric"></div>
+        </div>
+        <div class="field"><label for="edit-task-difficulty">主觀難度 <span class="optional">選填</span></label><select id="edit-task-difficulty"><option value="">未設定</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select></div>
+        <div class="field"><label for="edit-task-note">備註 <span class="optional">選填</span></label><textarea id="edit-task-note" maxlength="500" rows="3"></textarea></div>
+        <p class="form-feedback" id="edit-feedback" aria-live="polite"></p>
+        <div class="dialog-actions"><button class="small-button" id="cancel-edit-task" type="button">取消</button><button class="small-button is-primary" type="submit">儲存變更</button></div>
+      </form>
+    </dialog>
+    <dialog class="edit-dialog" id="event-edit-dialog" aria-labelledby="edit-event-dialog-title">
+      <form id="event-edit-form">
+        <div class="section-heading">
+          <div><p class="section-kicker">EDIT EVENT</p><h2 id="edit-event-dialog-title">編輯行程</h2></div>
+          <button class="delete-button dialog-close" id="close-event-dialog" type="button" aria-label="取消編輯行程">×</button>
+        </div>
+        <div class="field"><label for="edit-event-name">行程名稱</label><input id="edit-event-name" maxlength="120" required></div>
+        <div class="field"><label for="edit-event-date">日期</label><input id="edit-event-date" type="date" required></div>
+        <p class="field-hint event-repeat-notice" id="edit-event-repeat-notice" hidden>這是重複行程的一次出現；儲存或刪除只會影響這一天。</p>
+        <div class="form-row category-row">
+          <div class="field"><label for="edit-event-category">行程類別</label><div class="category-select-control"><select id="edit-event-category" required><option value="課業">課業</option><option value="工作">工作</option><option value="生活">生活</option><option value="社交">社交</option><option value="其他">其他</option></select><button class="small-button category-add-button" id="add-edit-event-category" type="button">新增</button><button class="small-button category-add-button" id="manage-edit-event-categories" type="button">管理</button></div></div>
+          <div class="field category-color-field"><label for="edit-event-category-color">類別顏色</label><input id="edit-event-category-color" type="color" value="#85858b" aria-label="選擇類別顏色"></div>
+        </div>
+        <p class="field-hint">新類別建立時可選顏色；已建立的類別會沿用原色。</p>
+        <label class="all-day-option" for="edit-event-all-day"><input id="edit-event-all-day" type="checkbox"> 全天行程</label>
+        <div class="form-row event-time-fields" id="edit-event-time-fields">
+          <div class="field"><label for="edit-event-start">開始時間</label><div class="time-input-group"><input id="edit-event-start" type="text" inputmode="numeric" maxlength="5" placeholder="09:30"><button class="time-picker-trigger" type="button" data-time-target="edit-event-start">選時間</button></div></div>
+          <div class="field"><label for="edit-event-end">結束時間 <span class="optional">留空預設一小時</span></label><div class="time-input-group"><input id="edit-event-end" type="text" inputmode="numeric" maxlength="5" placeholder="10:30"><button class="time-picker-trigger" type="button" data-time-target="edit-event-end">選時間</button></div></div>
+          <p class="field-hint time-format-hint">可輸入 0930 或 13（會成為 13:00），也可用滾動選單挑選。</p>
+        </div>
+        <div class="field"><label for="edit-event-note">備註 <span class="optional">選填</span></label><textarea id="edit-event-note" maxlength="240" rows="3"></textarea></div>
+        <p class="form-feedback" id="edit-event-feedback" aria-live="polite"></p>
+        <div class="dialog-actions"><button class="small-button" id="cancel-event-edit" type="button">取消</button><button class="small-button is-primary" type="submit">儲存變更</button></div>
+      </form>
+    </dialog>
+    <dialog class="edit-dialog category-manager-dialog" id="category-manager-dialog" aria-labelledby="category-manager-title">
+      <form id="category-manager-form">
+        <div class="section-heading">
+          <div><p class="section-kicker">EVENT CATEGORIES</p><h2 id="category-manager-title">管理自訂類別</h2></div>
+          <button class="delete-button dialog-close" id="close-category-manager" type="button" aria-label="關閉類別管理">×</button>
+        </div>
+        <p class="field-hint">重新命名會同步更新現有行程。刪除類別時，使用中的行程會改為「其他」，行程本身會保留。</p>
+        <div class="field"><label for="managed-category-select">選擇類別</label><select id="managed-category-select"></select></div>
+        <p class="empty-message" id="managed-category-empty" hidden>目前沒有已儲存的自訂類別。</p>
+        <div class="category-manager-fields" id="category-manager-fields">
+          <div class="field"><label for="managed-category-name">類別名稱</label><input id="managed-category-name" maxlength="40" required></div>
+          <div class="field category-color-field"><label for="managed-category-color">類別顏色</label><input id="managed-category-color" type="color" value="#85858b"></div>
+        </div>
+        <p class="form-feedback" id="category-manager-feedback" aria-live="polite"></p>
+        <div class="category-delete-confirm" id="category-delete-confirm" hidden>
+          <p id="category-delete-warning"></p>
+          <div class="dialog-actions"><button class="small-button" id="cancel-category-delete" type="button">取消刪除</button><button class="row-action is-danger" id="confirm-category-delete" type="button">確認刪除</button></div>
+        </div>
+        <div class="dialog-actions"><button class="row-action is-danger" id="delete-managed-category" type="button">刪除類別</button><button class="small-button" id="cancel-category-manager" type="button">取消</button><button class="small-button is-primary" id="save-managed-category" type="submit">儲存變更</button></div>
+      </form>
+    </dialog>
+    <dialog class="time-picker-dialog" id="time-picker-dialog" aria-labelledby="time-picker-title">
+      <form method="dialog" class="time-picker-form">
+        <h2 id="time-picker-title">選擇時間</h2>
+        <div class="time-wheel-row">
+          <label>小時<select id="time-picker-hour" aria-label="小時"></select></label>
+          <span aria-hidden="true">:</span>
+          <label>分鐘<select id="time-picker-minute" aria-label="分鐘"></select></label>
+        </div>
+        <div class="dialog-actions"><button class="small-button" value="cancel">取消</button><button class="small-button is-primary" id="time-picker-confirm" type="button">套用</button></div>
+      </form>
+    </dialog>
+    <footer class="footer"><span>留一點餘裕，讓好事發生。</span><span>DAILY PLANNER <span aria-hidden="true">✳</span></span></footer>
+  </main>
+</body>
+</html>
