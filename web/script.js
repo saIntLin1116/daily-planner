@@ -834,6 +834,8 @@ function renderXpStats() {
   xpProgress.setAttribute('aria-valuetext', `目前 ${progress} XP，升級還差 ${100 - progress} XP`);
   xpProgressLabel.textContent = `${progress} / 100 XP`;
   xpCompletions.textContent = `已記錄完成 ${completedCount} 項待辦`;
+  const drawerXpPill = document.querySelector('#drawer-xp-pill');
+  if (drawerXpPill) drawerXpPill.textContent = `LV ${level} · ${totalXp} XP`;
 }
 
 function renderCompletionHistory(records = []) {
@@ -923,6 +925,13 @@ function setActiveView(viewName) {
     button.classList.toggle('is-active', active);
     button.setAttribute('aria-pressed', String(active));
   });
+  document.querySelectorAll('[data-drawer-view]').forEach((btn) => {
+    btn.classList.toggle('is-primary', btn.dataset.drawerView === viewName);
+  });
+  const backTodayBtn = document.querySelector('#focus-back-today');
+  if (backTodayBtn) {
+    backTodayBtn.hidden = !currentUser || !document.body.classList.contains('is-focus-mode') || viewName === 'today';
+  }
 }
 
 function setSignedOutView(message = '請使用 Google 登入以查看個人資料。') {
@@ -972,6 +981,13 @@ function setSignedOutView(message = '請使用 Google 登入以查看個人資�
   authButton.hidden = false;
   authButton.disabled = false;
   signOutButton.hidden = true;
+  document.body.classList.remove('is-authenticated');
+  const drawerToggleBtn = document.querySelector('#tools-drawer-toggle');
+  const drawerEl = document.querySelector('#tools-drawer');
+  const backTodayBtn = document.querySelector('#focus-back-today');
+  if (drawerToggleBtn) { drawerToggleBtn.hidden = true; drawerToggleBtn.setAttribute('aria-expanded', 'false'); }
+  if (drawerEl) drawerEl.hidden = true;
+  if (backTodayBtn) backTodayBtn.hidden = true;
   authMessage.textContent = message;
   editDialog.close();
   eventEditDialog.close();
@@ -1215,6 +1231,8 @@ function renderTasks() {
   renderTomorrowInboxPicker();
   updateCount(inboxCount, inboxTasks.length, '項未安排');
   inboxNavCount.textContent = String(inboxTasks.length);
+  const drawerInboxCount = document.querySelector('#drawer-inbox-count');
+  if (drawerInboxCount) drawerInboxCount.textContent = String(inboxTasks.length);
   inboxEmpty.hidden = inboxTasks.length > 0 || !currentUser;
 
   renderTodayTimeline();
@@ -2362,6 +2380,9 @@ function startUserData(user) {
   loginPrompt.hidden = true;
   authButton.hidden = true;
   signOutButton.hidden = false;
+  document.body.classList.add('is-authenticated');
+  const drawerToggleBtn = document.querySelector('#tools-drawer-toggle');
+  if (drawerToggleBtn) drawerToggleBtn.hidden = false;
   userName.textContent = user.displayName || user.email || '已登入';
   authMessage.textContent = '已登入，資料只存取此帳號的專屬空間。';
   tasks = [];
@@ -3427,6 +3448,206 @@ eventEditForm.addEventListener('submit', async (event) => {
 document.querySelector('#close-event-dialog').addEventListener('click', closeEventEditor);
 document.querySelector('#cancel-event-edit').addEventListener('click', closeEventEditor);
 eventEditDialog.addEventListener('click', (event) => { if (event.target === eventEditDialog) closeEventEditor(); });
+
+
+// --- Minimal Focus Mode, Hidden Tools Drawer & Quick Today Task Capture ---
+const FOCUS_MODE_STORAGE_KEY = 'dailyPlannerFocusMode';
+const toolsDrawerToggle = document.querySelector('#tools-drawer-toggle');
+const toolsDrawer = document.querySelector('#tools-drawer');
+const closeToolsDrawerBtn = document.querySelector('#close-tools-drawer');
+const toggleFocusModeBtn = document.querySelector('#toggle-focus-mode');
+const focusBackTodayBtn = document.querySelector('#focus-back-today');
+const todayQuickForm = document.querySelector('#today-quick-form');
+const todayQuickName = document.querySelector('#today-quick-name');
+const todayQuickTarget = document.querySelector('#today-quick-target');
+const todayQuickImportance = document.querySelector('#today-quick-importance');
+const todayQuickFeedback = document.querySelector('#today-quick-feedback');
+const aiPlanPanelEl = document.querySelector('#ai-plan-panel');
+const todayCompletedPanelEl = document.querySelector('#today-view > .completed-panel');
+
+function applyFocusModeState(enabled) {
+  document.body.classList.toggle('is-focus-mode', enabled);
+  if (toggleFocusModeBtn) {
+    toggleFocusModeBtn.setAttribute('aria-pressed', String(enabled));
+    toggleFocusModeBtn.textContent = enabled
+      ? '極簡專注模式：開（點此展開全部面板）'
+      : '極簡專注模式：關（點此收回進階面板）';
+  }
+  if (focusBackTodayBtn) {
+    const activeView = Object.entries(views).find(([, el]) => !el.hidden)?.[0] || 'today';
+    focusBackTodayBtn.hidden = !currentUser || !enabled || activeView === 'today';
+  }
+  try {
+    window.localStorage.setItem(FOCUS_MODE_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+function setToolsDrawerOpen(open) {
+  if (!toolsDrawer || !toolsDrawerToggle) return;
+  toolsDrawer.hidden = !open;
+  toolsDrawerToggle.setAttribute('aria-expanded', String(open));
+}
+
+(() => {
+  let initialFocus = true;
+  try {
+    const saved = window.localStorage.getItem(FOCUS_MODE_STORAGE_KEY);
+    if (saved === '0') initialFocus = false;
+  } catch {
+    initialFocus = true;
+  }
+  applyFocusModeState(initialFocus);
+})();
+
+toolsDrawerToggle?.addEventListener('click', () => {
+  setToolsDrawerOpen(toolsDrawer.hidden);
+});
+closeToolsDrawerBtn?.addEventListener('click', () => setToolsDrawerOpen(false));
+focusBackTodayBtn?.addEventListener('click', () => setActiveView('today'));
+
+toggleFocusModeBtn?.addEventListener('click', () => {
+  const next = !document.body.classList.contains('is-focus-mode');
+  applyFocusModeState(next);
+});
+
+document.querySelectorAll('[data-drawer-view]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setActiveView(btn.dataset.drawerView);
+    setToolsDrawerOpen(false);
+  });
+});
+
+document.querySelectorAll('[data-drawer-day]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setActiveView('today');
+    const mode = btn.dataset.drawerDay;
+    if (mode === 'yesterday') plannerYesterdayButton?.click();
+    else if (mode === 'tomorrow') plannerTomorrowButton?.click();
+    else plannerTodayButton?.click();
+    document.querySelectorAll('[data-drawer-day]').forEach((item) => {
+      item.classList.toggle('is-primary', item === btn);
+    });
+    setToolsDrawerOpen(false);
+  });
+});
+
+document.querySelector('#drawer-ai-plan-btn')?.addEventListener('click', () => {
+  setActiveView('today');
+  if (aiPlanPanelEl) {
+    const willReveal = !aiPlanPanelEl.classList.contains('is-drawer-revealed');
+    aiPlanPanelEl.classList.toggle('is-drawer-revealed', willReveal || !document.body.classList.contains('is-focus-mode'));
+    if (willReveal) aiPlanPanelEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  setToolsDrawerOpen(false);
+});
+
+document.querySelector('#drawer-gemini-chat-btn')?.addEventListener('click', () => {
+  setToolsDrawerOpen(false);
+  geminiChatLauncher?.click();
+});
+
+document.querySelector('#drawer-completed-btn')?.addEventListener('click', () => {
+  setActiveView('today');
+  if (todayCompletedPanelEl) {
+    const willReveal = !todayCompletedPanelEl.classList.contains('is-drawer-revealed');
+    todayCompletedPanelEl.classList.toggle('is-drawer-revealed', willReveal);
+    if (willReveal) {
+      todayCompletedPanelEl.open = true;
+      todayCompletedPanelEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }
+  setToolsDrawerOpen(false);
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.altKey && (event.key === 'm' || event.key === 'M')) {
+    if (currentUser) {
+      event.preventDefault();
+      setToolsDrawerOpen(toolsDrawer.hidden);
+    }
+    return;
+  }
+  if (event.key === 'Escape' && toolsDrawer && !toolsDrawer.hidden) {
+    setToolsDrawerOpen(false);
+    return;
+  }
+  const tag = document.activeElement?.tagName;
+  const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable;
+  if (event.key === '/' && !isTyping && !event.metaKey && !event.ctrlKey && !event.altKey && currentUser && !views.today.hidden) {
+    event.preventDefault();
+    todayQuickName?.focus();
+  }
+});
+
+todayQuickForm?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!currentUser) return;
+  const name = todayQuickName.value.trim();
+  if (!name) {
+    todayQuickFeedback.textContent = '請輸入待辦名稱。';
+    todayQuickName.focus();
+    return;
+  }
+  const target = todayQuickTarget?.value === 'inbox' ? 'inbox' : 'today';
+  const importance = importanceLabels[todayQuickImportance?.value] ? todayQuickImportance.value : 'none';
+  const activeDateKey = plannerDayMode() === 'history' ? taipeiDateKey() : (selectedPlannerDateKey || taipeiDateKey());
+
+  let plannedDate = null;
+  let todayOrder = null;
+  let timelineAfterEventId = null;
+  let timelineOrder = null;
+
+  if (target === 'today') {
+    plannedDate = activeDateKey;
+    const existingTasks = getTasksForDate(activeDateKey, true);
+    todayOrder = existingTasks.length;
+    const placement = currentTimelineInsertion(activeDateKey);
+    const anchorId = placement?.eventId || null;
+    const sameGapTasks = placement
+      ? existingTasks.filter((item) => (item.timelineAfterEventId || null) === anchorId
+        && (placement.markerInEvent || item.timelineNowSide !== 'before'))
+      : [];
+    const existingOrders = sameGapTasks.map((item) => Number.isFinite(item.timelineOrder)
+      ? item.timelineOrder
+      : (Number.isFinite(item.todayOrder) ? item.todayOrder : 0));
+    timelineAfterEventId = anchorId;
+    timelineOrder = placement
+      ? (existingOrders.length ? Math.min(...existingOrders) - 1 : 0)
+      : todayOrder;
+  }
+
+  try {
+    await addDoc(userCollection('tasks'), {
+      name,
+      importance,
+      status: 'pending',
+      note: '',
+      dueDate: null,
+      estimatedMinutes: null,
+      difficulty: null,
+      plannedDate,
+      todayOrder,
+      timelineAfterEventId,
+      timelineOrder,
+      timelineNowSide: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    todayQuickName.value = '';
+    todayQuickFeedback.textContent = target === 'today'
+      ? `已加入今日時間線：「${name}」`
+      : `已收進待辦清單：「${name}」`;
+    window.setTimeout(() => {
+      if (todayQuickFeedback.textContent.includes(name)) todayQuickFeedback.textContent = '';
+    }, 2800);
+    todayQuickName.focus();
+  } catch (error) {
+    console.error('快速新增待辦失敗：', error.code || error.message);
+    todayQuickFeedback.textContent = '儲存失敗，請確認連線後重試。';
+  }
+});
 
 showToday();
 window.setInterval(showToday, 1000);

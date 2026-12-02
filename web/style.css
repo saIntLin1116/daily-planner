@@ -874,3 +874,48 @@ body::before{position:fixed;inset:0;z-index:0;background-image:linear-gradient(9
   #today-view .today-event-heading h5{padding:2px 5px;font-size:10px}
   #today-view .today-event-heading .event-tag{max-width:82px}
 }
+
+
+/* =========================================================
+   Minimal Focus Mode & Quick Capture / Hidden Modules Drawer
+   ========================================================= */
+.tools-drawer-toggle,.focus-back-today{font-weight:600;letter-spacing:.03em}
+.tools-drawer{margin:12px 0 18px;padding:18px 20px;border:1px solid #7B8DA666;border-radius:14px;background:linear-gradient(145deg,#202833EB,#151B24F2);box-shadow:0 14px 34px #00000066,inset 0 1px #ffffff1f;color:#F3EFF0;-webkit-backdrop-filter:blur(16px) saturate(135%);backdrop-filter:blur(16px) saturate(135%)}
+.tools-drawer[hidden]{display:none !important}
+.tools-drawer-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid #7B8DA638}
+.tools-drawer-title{margin:0;color:#F3EFF0;font-size:15px;font-weight:650}
+.tools-drawer-meta{display:flex;align-items:center;gap:8px}
+.drawer-xp-pill{border:1px solid #C4979C66;background:#B3071533;color:#F0C7CB;font-weight:650}
+.tools-drawer-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.tools-drawer-group{display:flex;flex-direction:column;gap:7px;padding:10px 12px;border:1px solid #7B8DA633;border-radius:10px;background:#11172166}
+.tools-drawer-label{color:#AEB8C7;font-size:10px;font-weight:650;letter-spacing:.08em}
+.tools-drawer-actions{display:flex;flex-wrap:wrap;gap:7px}
+.drawer-count{display:inline-block;margin-left:4px;padding:1px 6px;border-radius:999px;background:#ffffff1f;font-size:10px}
+.tools-drawer-footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:14px;padding-top:11px;border-top:1px solid #7B8DA638}
+.tools-drawer-shortcut{color:#9BA8BA;font-size:11px}
+.tools-drawer-shortcut code{padding:2px 5px;border:1px solid #7B8DA655;border-radius:5px;background:#11172199;color:#F3EFF0;font-size:10px}
+
+#today-view .today-quick-form{display:grid;grid-template-columns:minmax(0,1fr) auto auto 40px;gap:8px;align-items:center;margin:0 0 8px;padding:10px 12px;border:1px solid #7B8DA655;border-radius:12px;background:linear-gradient(135deg,#202833CC,#151B24D9);box-shadow:0 8px 22px #00000030,inset 0 1px #ffffff14;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+#today-view .today-quick-form input,#today-view .today-quick-form select{min-height:38px;border:1px solid #7B8DA688;border-radius:8px;background:linear-gradient(135deg,#7B8DA630,#171e29cc),#202833;color:#F3EFF0;color-scheme:dark;font-size:12px}
+#today-view .today-quick-form select{padding:0 10px;cursor:pointer}
+#today-view .today-quick-form input::placeholder{color:#C4CDD9;opacity:.92}
+#today-view .today-quick-form option{background:#202833;color:#F3EFF0}
+#today-view .today-quick-feedback{display:block;min-height:16px;margin:0 2px 10px;color:#F0C7CB;font-size:11px}
+#today-view .today-quick-feedback:empty{display:none}
+
+/* Minimal Focus Mode hides secondary visual chrome when authenticated */
+body.is-focus-mode.is-authenticated .intro,
+body.is-focus-mode.is-authenticated .xp-card,
+body.is-focus-mode.is-authenticated .main-nav,
+body.is-focus-mode.is-authenticated .planner-day-switcher,
+body.is-focus-mode.is-authenticated .footer,
+body.is-focus-mode.is-authenticated #gemini-chat-launcher{display:none !important}
+body.is-focus-mode.is-authenticated #today-view #ai-plan-panel:not(.is-drawer-revealed),
+body.is-focus-mode.is-authenticated #today-view>.completed-panel:not(.is-drawer-revealed){display:none !important}
+body.is-focus-mode.is-authenticated .topbar{margin-bottom:14px;padding-bottom:16px}
+
+@media(max-width:620px){
+  #today-view .today-quick-form{grid-template-columns:minmax(0,1fr) auto 38px}
+  #today-view .today-quick-form #today-quick-importance{display:none}
+  .tools-drawer-footer{flex-direction:column;align-items:stretch}
+}

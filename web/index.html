@@ -5,20 +5,65 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#181D26">
   <title>日常誌｜個人行程與任務管理</title>
-  <link rel="stylesheet" href="style.css?v=planner-disclosure-info-icon-20261126-2">
-  <script type="module" src="script.js?v=planner-disclosure-info-icon-20261126-2"></script>
+  <link rel="stylesheet" href="style.css?v=planner-minimal-focus-20261203-1">
+  <script type="module" src="script.js?v=planner-minimal-focus-20261203-1"></script>
 </head>
-<body>
+<body class="is-focus-mode">
   <main class="page-shell">
     <header class="topbar">
       <a class="brand" href="#top" aria-label="日常誌首頁"><span class="brand-mark" aria-hidden="true">日</span><span>日常誌</span></a>
       <div class="account-area">
         <span class="auth-message" id="auth-message" role="status" aria-live="polite">正在連線…</span>
         <span class="user-name" id="user-name"></span>
+        <button class="auth-button is-secondary focus-back-today" id="focus-back-today" type="button" hidden>← 今日</button>
+        <button class="auth-button is-secondary tools-drawer-toggle" id="tools-drawer-toggle" type="button" hidden aria-expanded="false" aria-controls="tools-drawer" title="開啟進階模組選單 (Alt+M)">⊞ 模組</button>
         <button class="auth-button" id="auth-button" type="button" disabled>使用 Google 登入</button>
         <button class="auth-button is-secondary" id="sign-out-button" type="button" hidden>登出</button>
       </div>
     </header>
+
+    <section class="panel tools-drawer" id="tools-drawer" hidden aria-label="進階模組與檢視選單">
+      <div class="tools-drawer-header">
+        <div>
+          <p class="section-kicker">QUICK MODULES</p>
+          <h2 class="tools-drawer-title">進階模組與檢視</h2>
+        </div>
+        <div class="tools-drawer-meta">
+          <span class="count-pill drawer-xp-pill" id="drawer-xp-pill">LV 1 · 0 XP</span>
+          <button class="delete-button dialog-close" id="close-tools-drawer" type="button" aria-label="關閉模組選單">×</button>
+        </div>
+      </div>
+      <div class="tools-drawer-grid">
+        <div class="tools-drawer-group">
+          <span class="tools-drawer-label">切換頁面</span>
+          <div class="tools-drawer-actions">
+            <button class="small-button is-primary" type="button" data-drawer-view="today">今日時間線</button>
+            <button class="small-button" type="button" data-drawer-view="inbox">待辦清單 <span class="drawer-count" id="drawer-inbox-count">0</span></button>
+            <button class="small-button" type="button" data-drawer-view="calendar">行事曆排程</button>
+          </div>
+        </div>
+        <div class="tools-drawer-group">
+          <span class="tools-drawer-label">今日頁日期與快照</span>
+          <div class="tools-drawer-actions">
+            <button class="small-button" type="button" data-drawer-day="yesterday">昨日快照</button>
+            <button class="small-button is-primary" type="button" data-drawer-day="today">回到今天</button>
+            <button class="small-button" type="button" data-drawer-day="tomorrow">明日預排</button>
+          </div>
+        </div>
+        <div class="tools-drawer-group">
+          <span class="tools-drawer-label">AI 助理與紀錄面板</span>
+          <div class="tools-drawer-actions">
+            <button class="small-button" type="button" id="drawer-ai-plan-btn">✳ AI 今日建議</button>
+            <button class="small-button" type="button" id="drawer-gemini-chat-btn">💬 Gemini 對話</button>
+            <button class="small-button" type="button" id="drawer-completed-btn">✓ 完成紀錄</button>
+          </div>
+        </div>
+      </div>
+      <div class="tools-drawer-footer">
+        <span class="tools-drawer-shortcut">快捷鍵：<code>Alt + M</code> 開關選單 · <code>/</code> 快速輸入待辦</span>
+        <button class="small-button focus-mode-switch" id="toggle-focus-mode" type="button" aria-pressed="true">極簡專注模式：開（點此展開全部面板）</button>
+      </div>
+    </section>
 
     <section class="intro" id="top" aria-labelledby="page-title">
       <div class="intro-copy">
@@ -67,6 +112,24 @@
           <button class="planner-day-button is-selected" id="planner-today" type="button" aria-current="date">今天</button>
           <button class="planner-day-button" id="planner-tomorrow" type="button">明天</button>
         </nav>
+        <form class="task-form today-quick-form" id="today-quick-form" aria-label="快速新增待辦">
+          <label class="visually-hidden" for="today-quick-name">快速新增待辦</label>
+          <input id="today-quick-name" name="today-quick-name" type="text" maxlength="120" placeholder="快速新增待辦（按 Enter 立即加入今日時間線）…" required>
+          <label class="visually-hidden" for="today-quick-target">放入位置</label>
+          <select id="today-quick-target" name="today-quick-target" aria-label="待辦放入位置">
+            <option value="today" selected>放今日</option>
+            <option value="inbox">放清單</option>
+          </select>
+          <label class="visually-hidden" for="today-quick-importance">重要度</label>
+          <select id="today-quick-importance" name="today-quick-importance" aria-label="待辦重要度">
+            <option value="none" selected>一般</option>
+            <option value="high">高重要</option>
+            <option value="medium">中重要</option>
+            <option value="low">低重要</option>
+          </select>
+          <button type="submit" class="task-add-button" aria-label="快速新增待辦">＋</button>
+        </form>
+        <p class="form-feedback today-quick-feedback" id="today-quick-feedback" aria-live="polite"></p>
         <section class="panel today-timeline-panel" aria-labelledby="today-timeline-title">
           <div class="section-heading today-timeline-heading">
             <div>
