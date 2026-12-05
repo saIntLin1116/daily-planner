@@ -37,6 +37,10 @@ import {
   getGenerativeModel,
   GoogleAIBackend,
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-ai.js';
+import {
+  getFunctions,
+  httpsCallable,
+} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js';
 
 // Firebase 網頁設定是公開識別資訊；資料安全由登入狀態與 Firestore 規則負責。
 const firebaseConfig = {
@@ -65,6 +69,7 @@ const appCheck = appCheckSiteKey
   : null;
 const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
+const functionsClient = getFunctions(firebaseApp, 'asia-east1');
 const ai = getAI(firebaseApp, { backend: new GoogleAIBackend() });
 const primaryGeminiModelName = 'gemini-3.8-flash';
 const fallbackGeminiModelName = 'gemini-3.5-flash-lite';
@@ -361,13 +366,14 @@ function taipeiDateKey(date = new Date()) {
 function showToday() {
   const now = new Date();
   const dateKey = taipeiDateKey();
-  dateElement.dateTime = dateKey;
-  dateElement.textContent = new Intl.DateTimeFormat('zh-TW', {
-    timeZone: 'Asia/Taipei', year: 'numeric', month: 'long', day: 'numeric', weekday: 'long',
+  const weekday = new Intl.DateTimeFormat('zh-TW', {
+    timeZone: 'Asia/Taipei', weekday: 'short',
   }).format(now);
+  dateElement.dateTime = dateKey;
+  dateElement.textContent = `${dateKey.replaceAll('-', ' / ')} ${weekday}`;
   todayPageClock.dateTime = now.toISOString();
   todayPageClock.textContent = new Intl.DateTimeFormat('zh-TW', {
-    timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).format(now);
 }
 
@@ -836,6 +842,20 @@ function renderXpStats() {
   xpCompletions.textContent = `已記錄完成 ${completedCount} 項待辦`;
   const drawerXpPill = document.querySelector('#drawer-xp-pill');
   if (drawerXpPill) drawerXpPill.textContent = `LV ${level} · ${totalXp} XP`;
+  const inlineFill = document.querySelector('#inline-xp-fill');
+  if (inlineFill) inlineFill.style.width = `${progress}%`;
+  const mobilePill = document.querySelector('#mobile-level-pill');
+  if (mobilePill) mobilePill.textContent = `LV ${level} · ${progress}%`;
+  const modalLevel = document.querySelector('#xp-modal-level');
+  if (modalLevel) modalLevel.textContent = String(level);
+  const modalTotal = document.querySelector('#xp-modal-total');
+  if (modalTotal) modalTotal.textContent = `${totalXp} XP`;
+  const modalCompletions = document.querySelector('#xp-modal-completions');
+  if (modalCompletions) modalCompletions.textContent = `已記錄完成 ${completedCount} 項待辦`;
+  const modalFill = document.querySelector('#xp-modal-fill');
+  if (modalFill) modalFill.style.width = `${progress}%`;
+  const modalProgressText = document.querySelector('#xp-modal-progress-text');
+  if (modalProgressText) modalProgressText.textContent = `${progress} / 100 XP（距離下一級還差 ${100 - progress} XP）`;
 }
 
 function renderCompletionHistory(records = []) {
@@ -930,11 +950,16 @@ function setActiveView(viewName) {
   });
   const backTodayBtn = document.querySelector('#focus-back-today');
   if (backTodayBtn) {
-    backTodayBtn.hidden = !currentUser || !document.body.classList.contains('is-focus-mode') || viewName === 'today';
+    backTodayBtn.hidden = true;
   }
 }
 
 function setSignedOutView(message = '請使用 Google 登入以查看個人資料。') {
+  const inlineLevelPill = document.querySelector('#inline-level-pill');
+  if (inlineLevelPill) inlineLevelPill.hidden = true;
+  const mobileLevelPill = document.querySelector('#mobile-level-pill');
+  if (mobileLevelPill) mobileLevelPill.hidden = true;
+  stopGoogleCalendarListener?.();
   resetOlderSnapshotsList();
   stopTasksListener?.();
   stopEventsListener?.();
@@ -1226,20 +1251,25 @@ function renderTasks() {
   const todayTasks = getTimelineTasks();
   const readOnly = plannerDayMode() === 'history';
 
-  inboxList.replaceChildren();
-  inboxTasks.forEach((task) => inboxList.append(renderTaskRow(task, 'inbox')));
+  renderInboxV2(inboxTasks);
   renderTomorrowInboxPicker();
-  updateCount(inboxCount, inboxTasks.length, '項未安排');
+  updateCount(inboxCount, inboxTasks.length, '項未排程');
   inboxNavCount.textContent = String(inboxTasks.length);
   const drawerInboxCount = document.querySelector('#drawer-inbox-count');
   if (drawerInboxCount) drawerInboxCount.textContent = String(inboxTasks.length);
   inboxEmpty.hidden = inboxTasks.length > 0 || !currentUser;
 
   renderTodayTimeline();
+  renderWeekStrip();
+  renderDueAlertStrip();
+  renderCalendar();
+  renderCalendarDayTimeline();
+
   todayEmpty.hidden = todayTasks.length > 0 || !currentUser
     || (plannerDayMode() === 'history' && plannerHistoryLoading);
 
-  document.querySelector('#today-view .completed-panel').hidden = readOnly;
+  const todayCompletedEl = document.querySelector('#today-view .completed-panel');
+  if (todayCompletedEl) todayCompletedEl.hidden = readOnly;
   renderCompletionLog('today', todayCompletedList, todayCompletedCount, todayCompletedEmpty, todayCompletedMore);
   renderCompletionLog('inbox', inboxCompletedList, inboxCompletedCount, inboxCompletedEmpty, inboxCompletedMore);
 }
@@ -1590,144 +1620,40 @@ function markCurrentEvent(eventRow) {
 
 function renderTodayTimeline() {
   if (!todayList) return;
-  const todayEvents = todayTimelineEvents(selectedPlannerDateKey);
+  const dateKey = selectedPlannerDateKey || taipeiDateKey();
+  const readOnly = plannerDayMode() === 'history';
   const allTimelineTasks = getTimelineSourceTasks();
   const todayTasks = showCompletedTimelineTasks
     ? allTimelineTasks
     : allTimelineTasks.filter((task) => task.status !== 'done');
+  const todayEvents = todayTimelineEvents(dateKey);
   const completedCount = allTimelineTasks.filter((task) => task.status === 'done').length;
   toggleCompletedTimelineButton.hidden = completedCount === 0;
   toggleCompletedTimelineButton.textContent = showCompletedTimelineTasks ? '隱藏已完成' : '顯示已完成';
   toggleCompletedTimelineButton.setAttribute('aria-pressed', String(showCompletedTimelineTasks));
-  const readOnly = plannerDayMode() === 'history';
-  const showNowMarker = plannerDayMode() === 'today';
-  const nowMinutes = currentTaipeiMinutes();
-  const currentTimedEvent = showNowMarker ? todayEvents.find((item) => {
-    if (item.allDay) return false;
-    const start = eventStartMinutes(item);
-    const end = eventEndMinutes(item);
-    return start !== null && end !== null && nowMinutes >= start && nowMinutes < end;
-  }) : null;
-  const currentEvent = currentTimedEvent || (showNowMarker ? todayEvents.find((item) => item.allDay) : null);
-  const markerBeforeEventIndex = showNowMarker && !currentEvent
-    ? todayEvents.findIndex((item) => !item.allDay && eventStartMinutes(item) !== null
-      && eventStartMinutes(item) > nowMinutes)
-    : -1;
-  const notTimedEvents = showNowMarker
-    ? todayEvents.filter((item) => !item.allDay && eventStartMinutes(item) === null)
-    : [];
-  const currentlyUnboundedEvent = showNowMarker
-    ? todayEvents.find((item) => !item.allDay && eventStartMinutes(item) !== null
-      && eventEndMinutes(item) === null && eventStartMinutes(item) <= nowMinutes)
-    : null;
-  const nowMarkerAfterEventId = showNowMarker && !currentEvent
-    ? (markerBeforeEventIndex > 0
-      ? todayEvents[markerBeforeEventIndex - 1]?.id || null
-      : markerBeforeEventIndex === 0
-        ? null
-        : todayEvents.at(-1)?.id || null)
-    : null;
-  let currentMarkerLabel = `現在 ${currentTaipeiTimeLabel()}・行程間空檔`;
-  let currentMarkerDetail = '拖曳待辦可調整先後順序，不會設定開始時間';
-  if (!todayEvents.length) {
-    currentMarkerLabel = `現在 ${currentTaipeiTimeLabel()}・尚無固定行程`;
-  } else if (currentlyUnboundedEvent) {
-    currentMarkerLabel = `現在 ${currentTaipeiTimeLabel()}・行程結束時間未設定`;
-    currentMarkerDetail = `「${currentlyUnboundedEvent.name}」的結束時間不明，無法判斷是否仍在進行`;
-  } else if (notTimedEvents.length && markerBeforeEventIndex === -1) {
-    currentMarkerLabel = `現在 ${currentTaipeiTimeLabel()}・行程時間未設定`;
-    currentMarkerDetail = '未設定時間的行程無法定位目前時段';
-  } else if (markerBeforeEventIndex === 0) {
-    currentMarkerLabel = `現在 ${currentTaipeiTimeLabel()}・第一筆行程之前`;
-  } else if (markerBeforeEventIndex === -1) {
-    currentMarkerLabel = `現在 ${currentTaipeiTimeLabel()}・最後一筆行程之後`;
+
+  const dateChip = document.querySelector('#today-timeline-date-chip');
+  if (dateChip) {
+    const weekday = formatDateKey(dateKey, { weekday: 'short' });
+    dateChip.textContent = `${dateKey.slice(5).replace('-', '/')} ${weekday}`;
   }
-  const eventIds = new Set(todayEvents.map((item) => item.id));
-  const taskBuckets = new Map();
-  const getBucket = (eventId) => {
-    const key = eventId || '';
-    if (!taskBuckets.has(key)) taskBuckets.set(key, []);
-    return taskBuckets.get(key);
-  };
-  todayTasks.forEach((task) => {
-    const anchorId = eventIds.has(task.timelineAfterEventId) ? task.timelineAfterEventId : null;
-    getBucket(anchorId).push(task);
-  });
-  taskBuckets.forEach((bucket) => bucket.sort((a, b) => {
-    const aOrder = Number.isFinite(a.timelineOrder) ? a.timelineOrder : a.todayOrder;
-    const bOrder = Number.isFinite(b.timelineOrder) ? b.timelineOrder : b.todayOrder;
-    if (Number.isFinite(aOrder) && Number.isFinite(bOrder) && aOrder !== bOrder) return aOrder - bOrder;
-    return getCreatedTime(a) - getCreatedTime(b) || a.id.localeCompare(b.id);
-  }));
-  todayList.replaceChildren();
-  const hasTimelineNodes = todayTasks.length + todayEvents.length > 0;
-  todayList.classList.toggle('has-nodes', hasTimelineNodes || showNowMarker);
-  todayList.classList.toggle('has-marker-only', showNowMarker && !hasTimelineNodes);
+  if (plannerTimelineTitle) {
+    plannerTimelineTitle.textContent = dateKey === taipeiDateKey()
+      ? '今日早／中／晚時間線'
+      : `${formatDateKey(dateKey, { month: 'numeric', day: 'numeric', weekday: 'short' })} · 早／中／晚時間線`;
+  }
+
   updateCount(todayCount, todayTasks.length, '項待辦');
   updateCount(todayScheduleCount, todayEvents.length, '個行程');
-  todayEmpty.hidden = todayTasks.length > 0 || !currentUser || (plannerDayMode() === 'history' && plannerHistoryLoading);
-  todayEventEmpty.hidden = todayEvents.length > 0 || !currentUser
-    || (readOnly && plannerHistoryLoading);
+  todayEmpty.hidden = todayTasks.length > 0 || !currentUser || (readOnly && plannerHistoryLoading);
+  todayEventEmpty.hidden = true;
 
-  const appendTasksForGap = (previousEvent, nextEvent, selectedTasks = null, initialMinutes = 0, initialUnestimated = 0) => {
-    const bucket = selectedTasks || getBucket(previousEvent?.id || null);
-    const availableGap = timelineGapMinutes(previousEvent, nextEvent);
-    let elapsedMinutes = initialMinutes;
-    let unestimatedCount = initialUnestimated;
-    bucket.forEach((task, index) => {
-      const taskRow = renderTaskRow(task, 'today', index, bucket.length, '', { readOnly });
-      taskRow.dataset.timelineKind = 'task';
-      const hasDuration = Number.isFinite(task.estimatedMinutes) && task.estimatedMinutes > 0;
-      const duration = hasDuration ? task.estimatedMinutes : 0;
-      if (!hasDuration) unestimatedCount += 1;
-      if (availableGap !== null && duration > 0 && elapsedMinutes + duration > availableGap) {
-        taskRow.classList.add('is-overflowing');
-        const warning = document.createElement('span');
-        warning.className = 'timeline-overflow-warning';
-        warning.setAttribute('role', 'img');
-        warning.setAttribute('aria-label', `超出行程間的 ${availableGap} 分鐘空檔`);
-        warning.title = `預估時長超出行程間的 ${availableGap} 分鐘空檔`;
-        warning.textContent = '⚠ 超出空檔';
-        taskRow.querySelector('.task-copy')?.append(warning);
-      }
-      elapsedMinutes += duration;
-      todayList.append(taskRow);
-    });
-    return { minutes: elapsedMinutes, unestimatedCount };
-  };
-
-  const addNowMarker = () => todayList.append(createCurrentTimeMarker(currentMarkerLabel, currentMarkerDetail));
-  const appendTasksAndMarkerForGap = (previousEvent, nextEvent) => {
-    const bucket = getBucket(previousEvent?.id || null);
-    if (!showNowMarker || currentEvent || (previousEvent?.id || null) !== nowMarkerAfterEventId) {
-      return appendTasksForGap(previousEvent, nextEvent);
-    }
-    const beforeNow = bucket.filter((task) => task.timelineNowSide === 'before');
-    const afterNow = bucket.filter((task) => task.timelineNowSide !== 'before');
-    const beforeSummary = appendTasksForGap(previousEvent, nextEvent, beforeNow);
-    addNowMarker();
-    return appendTasksForGap(previousEvent, nextEvent, afterNow, beforeSummary.minutes, beforeSummary.unestimatedCount);
-  };
-  let previousGapOverflow = false;
-  todayEvents.forEach((item, index) => {
-    const previousEvent = todayEvents[index - 1] || null;
-    const nextEvent = todayEvents[index + 1] || null;
-    if (index === 0) {
-      appendTasksAndMarkerForGap(null, item);
-    }
-    const eventRow = createTodayEventRow(item);
-    if (currentEvent?.id === item.id) markCurrentEvent(eventRow);
-    if (todayList.children.length) eventRow.classList.add('has-previous-node');
-    if (previousGapOverflow) eventRow.classList.add('has-overflow-before');
-    todayList.append(eventRow);
-    const gapPlan = appendTasksAndMarkerForGap(item, nextEvent);
-    const availableGap = timelineGapMinutes(item, nextEvent);
-    if (availableGap !== null) todayList.append(createTimelineGapRow(availableGap, gapPlan.minutes, gapPlan.unestimatedCount));
-    previousGapOverflow = availableGap !== null && gapPlan.minutes > availableGap;
+  renderBucketedDayTimeline(todayList, dateKey, {
+    tasksList: todayTasks,
+    eventsList: todayEvents,
+    readOnly,
+    showNowLine: dateKey === taipeiDateKey(),
   });
-  if (!todayEvents.length) {
-    appendTasksAndMarkerForGap(null, null);
-  }
 }
 
 function eventCategoryColor(category = '其他') {
@@ -2036,95 +1962,99 @@ function renderCalendar() {
     const dateKey = makeDateKey(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
     const isCurrentMonth = date.getUTCMonth() === calendarMonth;
     const dayEvents = eventsForDate(dateKey);
+    const dayDoTasks = tasks.filter((t) => t.status !== 'done' && t.plannedDate === dateKey);
+    const dayDueTasks = tasks.filter((t) => t.status !== 'done' && t.dueDate === dateKey);
+
     const cell = document.createElement('button');
     cell.type = 'button';
     cell.className = 'calendar-day';
     cell.setAttribute('role', 'gridcell');
     cell.dataset.date = dateKey;
     cell.setAttribute('aria-pressed', String(dateKey === selectedDateKey));
-    cell.setAttribute('aria-label', `${formatDateKey(dateKey, { year: 'numeric', month: 'long', day: 'numeric' })}，${dayEvents.length ? `${dayEvents.length} 個行程` : '沒有行程'}`);
+    cell.setAttribute(
+      'aria-label',
+      `${formatDateKey(dateKey, { year: 'numeric', month: 'long', day: 'numeric' })}，${dayEvents.length} 個行程、${dayDoTasks.length} 項待辦、${dayDueTasks.length} 項截止`,
+    );
     if (!isCurrentMonth) cell.classList.add('is-outside-month');
     if (dateKey === selectedDateKey) cell.classList.add('is-selected');
     if (dateKey === todayKey) cell.classList.add('is-today');
-    if (dayEvents.length) cell.classList.add('has-events');
+    if (dayEvents.length || dayDoTasks.length || dayDueTasks.length) cell.classList.add('has-events');
 
+    const head = document.createElement('div');
+    head.className = 'cal-day-head';
     const dayNumber = document.createElement('span');
     dayNumber.className = 'calendar-day-number';
-    dayNumber.textContent = String(date.getUTCDate());
-    cell.append(dayNumber);
-    if (dayEvents.length) {
-      const markers = document.createElement('span');
-      markers.className = 'calendar-day-markers';
-      markers.setAttribute('aria-hidden', 'true');
-      dayEvents.slice(0, 3).forEach((item) => {
-        const dot = document.createElement('span');
-        dot.className = 'calendar-event-dot';
-        dot.style.backgroundColor = eventCategoryColor(item.category);
-        markers.append(dot);
-      });
-      if (dayEvents.length > 3) {
-        const overflow = document.createElement('span');
-        overflow.className = 'calendar-event-overflow';
-        overflow.textContent = `+${dayEvents.length - 3}`;
-        markers.append(overflow);
-      }
-      cell.append(markers);
+    dayNumber.textContent = String(date.getUTCDate()).padStart(2, '0');
+    head.append(dayNumber);
+    if (dateKey === todayKey) {
+      const todayBadge = document.createElement('span');
+      todayBadge.textContent = '今';
+      todayBadge.style.fontSize = '10px';
+      head.append(todayBadge);
     }
+    cell.append(head);
+
+    const tags = document.createElement('div');
+    tags.className = 'cal-day-tags';
+    const tagItems = [];
+    dayEvents.slice(0, 2).forEach((item) => {
+      const prefix = item.allDay ? '全天 ' : (item.startTime ? `${item.startTime} ` : '');
+      tagItems.push({ kind: 'event', text: `${prefix}${item.name}`, color: eventCategoryColor(item.category) });
+    });
+    if (dayDoTasks.length) {
+      tagItems.push({
+        kind: 'do',
+        text: dayDoTasks.length === 1 ? `● ${dayDoTasks[0].name}` : `● ${dayDoTasks.length} 項待辦`,
+      });
+    }
+    if (dayDueTasks.length) {
+      tagItems.push({
+        kind: 'due',
+        text: dayDueTasks.length === 1 ? `截止 ${dayDueTasks[0].name}` : `${dayDueTasks.length} 項截止`,
+      });
+    }
+    tagItems.slice(0, 3).forEach((entry) => {
+      const tag = document.createElement('span');
+      tag.className = `cal-mini-tag is-${entry.kind}`;
+      if (entry.color) {
+        tag.style.borderColor = entry.color;
+        tag.style.backgroundColor = `${entry.color}33`;
+      }
+      tag.textContent = entry.text;
+      tags.append(tag);
+    });
+    if (tags.children.length) cell.append(tags);
+
+    cell.addEventListener('dragover', (e) => {
+      if (!draggedTaskIdV2) return;
+      e.preventDefault();
+      cell.classList.add('is-drop-target');
+      scheduleSpringLoad(cell, dateKey, 'calendar');
+    });
+    cell.addEventListener('dragleave', (e) => {
+      if (!cell.contains(e.relatedTarget)) {
+        cell.classList.remove('is-drop-target');
+        if (springLoadTargetDate === dateKey) clearSpringLoad();
+      }
+    });
+    cell.addEventListener('drop', (e) => {
+      e.preventDefault();
+      cell.classList.remove('is-drop-target');
+      clearSpringLoad();
+      const taskId = draggedTaskIdV2 || e.dataTransfer?.getData('text/plain');
+      if (taskId) void moveTaskToDateKeepBucket(taskId, dateKey);
+    });
+
     calendarGrid.append(cell);
   }
 }
 
 function renderSchedules() {
   refreshEventCategoryOptions();
-  const selectedEvents = eventsForDate(selectedDateKey);
-  scheduleList.replaceChildren();
-  selectedEvents.forEach((item, index) => {
-    const row = document.createElement('li');
-    row.className = 'schedule-item';
-    row.dataset.id = item.id;
-    const time = document.createElement('time');
-    time.textContent = eventTimeLabel(item);
-    const track = document.createElement('div');
-    track.className = 'schedule-track';
-    const dot = document.createElement('span');
-    dot.className = 'timeline-dot';
-    track.append(dot);
-    const categoryColor = eventCategoryColor(item.category);
-    row.style.setProperty('--category-color', categoryColor);
-    const copy = document.createElement('div');
-    copy.className = 'schedule-copy';
-    const title = document.createElement('h3');
-    title.textContent = item.name;
-    const note = document.createElement('p');
-    note.textContent = item.note || '尚未新增備註';
-    copy.append(title, note);
-    const tag = document.createElement('span');
-    tag.className = `event-tag tag-${item.style || 'other'}`;
-    tag.style.backgroundColor = categoryColor;
-    tag.style.color = categoryTextColor(categoryColor);
-    tag.textContent = item.category || '行程';
-    const actions = document.createElement('div');
-    actions.className = 'event-actions';
-    const edit = document.createElement('button');
-    edit.type = 'button';
-    edit.className = 'row-action';
-    edit.dataset.action = 'edit-event';
-    edit.textContent = '編輯';
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'row-action is-danger';
-    remove.dataset.action = 'delete-schedule';
-    remove.textContent = '刪除';
-    remove.setAttribute('aria-label', `刪除行程：${item.name}`);
-    actions.append(tag, edit, remove);
-    row.append(time, track, copy, actions);
-    if (index < selectedEvents.length - 1) row.classList.add('has-following');
-    scheduleList.append(row);
-  });
-  updateCount(scheduleCount, selectedEvents.length, '個安排');
-  scheduleEmpty.hidden = selectedEvents.length > 0 || !currentUser;
   renderTodayTimeline();
+  renderWeekStrip();
   renderCalendar();
+  renderCalendarDayTimeline();
 }
 
 function renderAiPlan(plan, context) {
@@ -2383,6 +2313,11 @@ function startUserData(user) {
   document.body.classList.add('is-authenticated');
   const drawerToggleBtn = document.querySelector('#tools-drawer-toggle');
   if (drawerToggleBtn) drawerToggleBtn.hidden = false;
+  const inlineLevelPill = document.querySelector('#inline-level-pill');
+  if (inlineLevelPill) inlineLevelPill.hidden = false;
+  const mobileLevelPill = document.querySelector('#mobile-level-pill');
+  if (mobileLevelPill) mobileLevelPill.hidden = false;
+  startGoogleCalendarListener?.(user);
   userName.textContent = user.displayName || user.email || '已登入';
   authMessage.textContent = '已登入，資料只存取此帳號的專屬空間。';
   tasks = [];
@@ -2706,6 +2641,10 @@ async function moveTaskToInbox(task) {
 function openTaskEditor(task) {
   editingTaskId = task.id;
   editName.value = task.name || '';
+  const editPlannedInput = document.querySelector('#edit-task-planned');
+  if (editPlannedInput) editPlannedInput.value = task.plannedDate || '';
+  const editBucketSelect = document.querySelector('#edit-task-bucket');
+  if (editBucketSelect) editBucketSelect.value = resolveTaskBucket(task);
   editImportance.value = importanceLabels[task.importance] ? task.importance : 'none';
   editDueDate.value = task.dueDate || '';
   editEstimate.value = Number.isFinite(task.estimatedMinutes) ? String(task.estimatedMinutes) : '';
@@ -3158,16 +3097,26 @@ taskForm.addEventListener('submit', async (event) => {
     taskNameInput.focus();
     return;
   }
+  const dueInput = document.querySelector('#task-due-input');
+  const sourceSelect = document.querySelector('#task-source-list');
+  const dueDate = dueInput?.value || null;
+  const externalListName = (sourceSelect && !sourceSelect.hidden && sourceSelect.value)
+    ? sourceSelect.value
+    : null;
   try {
     await addDoc(userCollection('tasks'), {
       name,
       importance: importanceLabels[taskImportanceInput.value] ? taskImportanceInput.value : 'none',
       status: 'pending',
       note: '',
-      dueDate: null,
+      dueDate,
       estimatedMinutes: null,
       difficulty: null,
       plannedDate: null,
+      timeBucket: 'unassigned',
+      reminderTime: null,
+      timeBucketLockedByWeb: false,
+      ...(externalListName ? { externalListName } : {}),
       todayOrder: null,
       timelineAfterEventId: null,
       timelineOrder: null,
@@ -3305,9 +3254,17 @@ editForm.addEventListener('submit', async (event) => {
     if (editingTask?.plannedDate && editingTask.plannedDate < taipeiDateKey()) {
       await ensureHistoricalSnapshot(editingTask.plannedDate);
     }
+    const editPlannedInput = document.querySelector('#edit-task-planned');
+    const editBucketSelect = document.querySelector('#edit-task-bucket');
+    const nextPlannedDate = editPlannedInput ? (editPlannedInput.value || null) : (editingTask?.plannedDate ?? null);
+    const nextBucket = editBucketSelect ? (editBucketSelect.value || 'unassigned') : resolveTaskBucket(editingTask);
+    const bucketChanged = nextBucket !== resolveTaskBucket(editingTask);
     await updateDoc(doc(db, 'users', currentUser.uid, 'tasks', editingTaskId), {
       name,
       importance: importanceLabels[editImportance.value] ? editImportance.value : 'none',
+      plannedDate: nextPlannedDate,
+      timeBucket: nextBucket,
+      timeBucketLockedByWeb: bucketChanged ? true : Boolean(editingTask?.timeBucketLockedByWeb),
       dueDate: editDueDate.value || null,
       estimatedMinutes: estimate,
       difficulty: editDifficulty.value || null,
@@ -3372,6 +3329,10 @@ scheduleForm.addEventListener('submit', async (event) => {
         recurrenceInterval: repeatFrequency === 'none' ? null : repeatInterval,
         recurrenceUnit: repeatFrequency === 'none' ? null : repeatUnit,
         recurrenceEndDate: repeatFrequency === 'none' ? null : eventRepeatUntil.value,
+        calendarProvider: 'local',
+        externalCalendarId: null,
+        externalEventId: null,
+        etag: null,
         createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
       });
     });
@@ -3387,6 +3348,8 @@ scheduleForm.addEventListener('submit', async (event) => {
     syncCategoryColor(eventCategoryInput, eventCategoryColorInput);
     updateEventTimeFields(eventAllDayInput, eventTimeFields, eventStartInput, eventEndInput);
     setSelectedDate(date, true);
+    const addEventModal = document.querySelector('#add-event-dialog');
+    if (addEventModal?.open) addEventModal.close();
   } catch (error) {
     console.error('行程儲存失敗：', error.code || error.message);
     scheduleFeedback.textContent = '儲存失敗，請確認連線與 Firestore 規則後重試。';
@@ -3549,16 +3512,8 @@ document.querySelector('#drawer-gemini-chat-btn')?.addEventListener('click', () 
 });
 
 document.querySelector('#drawer-completed-btn')?.addEventListener('click', () => {
-  setActiveView('today');
-  if (todayCompletedPanelEl) {
-    const willReveal = !todayCompletedPanelEl.classList.contains('is-drawer-revealed');
-    todayCompletedPanelEl.classList.toggle('is-drawer-revealed', willReveal);
-    if (willReveal) {
-      todayCompletedPanelEl.open = true;
-      todayCompletedPanelEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-  }
   setToolsDrawerOpen(false);
+  document.querySelector('#xp-history-dialog')?.showModal();
 });
 
 document.addEventListener('keydown', (event) => {
@@ -3591,6 +3546,10 @@ todayQuickForm?.addEventListener('submit', async (event) => {
     return;
   }
   const target = todayQuickTarget?.value === 'inbox' ? 'inbox' : 'today';
+  const quickBucketEl = document.querySelector('#today-quick-bucket');
+  const selectedBucket = ['unassigned', 'morning', 'afternoon', 'evening'].includes(quickBucketEl?.value)
+    ? quickBucketEl.value
+    : 'unassigned';
   const importance = importanceLabels[todayQuickImportance?.value] ? todayQuickImportance.value : 'none';
   const activeDateKey = plannerDayMode() === 'history' ? taipeiDateKey() : (selectedPlannerDateKey || taipeiDateKey());
 
@@ -3603,19 +3562,7 @@ todayQuickForm?.addEventListener('submit', async (event) => {
     plannedDate = activeDateKey;
     const existingTasks = getTasksForDate(activeDateKey, true);
     todayOrder = existingTasks.length;
-    const placement = currentTimelineInsertion(activeDateKey);
-    const anchorId = placement?.eventId || null;
-    const sameGapTasks = placement
-      ? existingTasks.filter((item) => (item.timelineAfterEventId || null) === anchorId
-        && (placement.markerInEvent || item.timelineNowSide !== 'before'))
-      : [];
-    const existingOrders = sameGapTasks.map((item) => Number.isFinite(item.timelineOrder)
-      ? item.timelineOrder
-      : (Number.isFinite(item.todayOrder) ? item.todayOrder : 0));
-    timelineAfterEventId = anchorId;
-    timelineOrder = placement
-      ? (existingOrders.length ? Math.min(...existingOrders) - 1 : 0)
-      : todayOrder;
+    timelineOrder = todayOrder;
   }
 
   try {
@@ -3628,6 +3575,9 @@ todayQuickForm?.addEventListener('submit', async (event) => {
       estimatedMinutes: null,
       difficulty: null,
       plannedDate,
+      timeBucket: target === 'today' ? selectedBucket : 'unassigned',
+      reminderTime: null,
+      timeBucketLockedByWeb: target === 'today' && selectedBucket !== 'unassigned',
       todayOrder,
       timelineAfterEventId,
       timelineOrder,
@@ -3649,7 +3599,966 @@ todayQuickForm?.addEventListener('submit', async (event) => {
   }
 });
 
+// ============================================================================
+// Daily Planner UI v2 Engine
+// - 7-Day Compact Week Strip
+// - Shared Morning / Afternoon / Evening Bucket Timeline + Glowing Now Line
+// - Auto-Surfaced D-1 / D-0 Due Date Alert Strip
+// - Handleless Whole-Card Drag (Desktop HTML5 DnD + Mobile 300ms Long-Press)
+// - Inbox Source Filtering + Countdown + Multi-Account Privacy Auto-Hide
+// - Add Event Modal & Inline Level / Completion History Modal
+// ============================================================================
+
+const V2_BUCKETS = [
+  { id: 'unassigned', label: '未指定時段（今日待安排）', range: '拖曳至早／中／晚' },
+  { id: 'morning', label: '早 · 上午', range: '05:00 – 11:59' },
+  { id: 'afternoon', label: '中 · 下午', range: '12:00 – 17:59' },
+  { id: 'evening', label: '晚 · 晚上', range: '18:00 – 04:59' },
+];
+const V2_PERSONAL_LIST_NAMES = new Set(['Daily', '學校行程', '工作', 'Reminders']);
+
+let weekStripOffsetDays = 0;
+let activeInboxSourceFilter = 'all';
+
+function timeStringToMinutes(timeStr) {
+  if (typeof timeStr !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(timeStr)) return null;
+  return Number(timeStr.slice(0, 2)) * 60 + Number(timeStr.slice(3, 5));
+}
+
+function computeBucketFromTime(timeStr) {
+  const mins = timeStringToMinutes(timeStr);
+  if (mins === null) return 'unassigned';
+  const hh = Math.floor(mins / 60);
+  if (hh >= 5 && hh <= 11) return 'morning';
+  if (hh >= 12 && hh <= 17) return 'afternoon';
+  return 'evening';
+}
+
+function currentPeriodBucketId() {
+  const hh = Math.floor(currentTaipeiMinutes() / 60);
+  if (hh >= 5 && hh <= 11) return 'morning';
+  if (hh >= 12 && hh <= 17) return 'afternoon';
+  return 'evening';
+}
+
+function resolveTaskBucket(task) {
+  if (!task) return 'unassigned';
+  if (['unassigned', 'morning', 'afternoon', 'evening'].includes(task.timeBucket)) {
+    return task.timeBucket;
+  }
+  if (task.reminderTime) return computeBucketFromTime(task.reminderTime);
+  return 'unassigned';
+}
+
+function resolveEventBucket(item) {
+  if (!item || item.allDay) return 'morning';
+  const bucket = computeBucketFromTime(item.startTime || item.time || '');
+  return bucket === 'unassigned' ? 'morning' : bucket;
+}
+
+function hasPersonalReminderSources() {
+  return tasks.some((t) => t.externalSource === 'apple-reminders'
+    || (t.externalListName && V2_PERSONAL_LIST_NAMES.has(t.externalListName)));
+}
+
+function daysBetweenDateKeys(fromKey, toKey) {
+  if (!fromKey || !toKey) return null;
+  const a = parseDateKey(fromKey).getTime();
+  const b = parseDateKey(toKey).getTime();
+  return Math.round((b - a) / 86_400_000);
+}
+
+function formatDueCountdown(dueDateKey) {
+  const todayKey = taipeiDateKey();
+  const diff = daysBetweenDateKeys(todayKey, dueDateKey);
+  if (diff === null) return null;
+  const shortDate = dueDateKey.slice(5).replace('-', '/');
+  if (diff < 0) return { text: `已逾期 ${Math.abs(diff)} 天 · ${shortDate}`, urgent: true, diff };
+  if (diff === 0) return { text: `今天截止 · ${shortDate}`, urgent: true, diff };
+  if (diff === 1) return { text: `剩 1 天 · ${shortDate} 截止`, urgent: true, diff };
+  return { text: `剩 ${diff} 天 · ${shortDate} 截止`, urgent: diff <= 3, diff };
+}
+
+function sourceBadgeClass(listName) {
+  if (listName === '學校行程') return 'is-school';
+  if (listName === '工作') return 'is-work';
+  if (listName === 'Reminders') return 'is-reminders';
+  if (listName === 'Daily') return 'is-daily';
+  return '';
+}
+
+function formatDurationMinutes(mins) {
+  if (!Number.isFinite(mins) || mins <= 0) return '';
+  if (mins >= 60) {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m ? `${h}h ${m}m` : `${h}h`;
+  }
+  return `${mins}m`;
+}
+
+// --- 1. Compact 7-Day Week Strip ---
+function renderWeekStrip() {
+  const container = document.querySelector('#week-strip-days');
+  const titleEl = document.querySelector('#week-strip-title');
+  if (!container) return;
+
+  const todayKey = taipeiDateKey();
+  const baseKey = addDaysToDateKey(todayKey, weekStripOffsetDays);
+  const baseDate = parseDateKey(baseKey);
+  const sundayKey = addDaysToDateKey(baseKey, -baseDate.getUTCDay());
+  const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+
+  if (titleEl) {
+    const y = baseDate.getUTCFullYear();
+    const m = baseDate.getUTCMonth() + 1;
+    const suffix = weekStripOffsetDays === 0
+      ? '本週預排'
+      : (weekStripOffsetDays < 0 ? '歷史週次' : '未來預排');
+    titleEl.textContent = `${y} 年 ${m} 月 · ${suffix}`;
+  }
+
+  container.replaceChildren();
+  for (let i = 0; i < 7; i += 1) {
+    const dateKey = addDaysToDateKey(sundayKey, i);
+    const d = parseDateKey(dateKey);
+    const hasEvent = eventsForDate(dateKey).length > 0;
+    const hasDo = tasks.some((t) => t.status !== 'done' && t.plannedDate === dateKey);
+    const hasDue = tasks.some((t) => t.status !== 'done' && t.dueDate === dateKey);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'week-day-cell';
+    btn.dataset.date = dateKey;
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', String(dateKey === selectedPlannerDateKey));
+    if (dateKey === selectedPlannerDateKey) btn.classList.add('is-selected');
+    if (dateKey === todayKey) btn.classList.add('is-today');
+
+    const wd = document.createElement('span');
+    wd.className = 'week-day-weekday';
+    wd.textContent = weekdays[i];
+    const num = document.createElement('span');
+    num.className = 'week-day-num';
+    num.textContent = String(d.getUTCDate()).padStart(2, '0');
+    const dots = document.createElement('span');
+    dots.className = 'week-day-dots';
+    if (hasEvent) {
+      const dot = document.createElement('span');
+      dot.className = 'week-dot is-event';
+      dots.append(dot);
+    }
+    if (hasDo) {
+      const dot = document.createElement('span');
+      dot.className = 'week-dot is-do';
+      dots.append(dot);
+    }
+    if (hasDue) {
+      const dot = document.createElement('span');
+      dot.className = 'week-dot is-due';
+      dots.append(dot);
+    }
+    btn.append(wd, num, dots);
+    btn.addEventListener('click', () => {
+      void selectPlannerDate(dateKey);
+      renderWeekStrip();
+    });
+    btn.addEventListener('dragover', (e) => {
+      if (!draggedTaskIdV2) return;
+      e.preventDefault();
+      btn.classList.add('is-drop-target');
+      scheduleSpringLoad(btn, dateKey, 'today');
+    });
+    btn.addEventListener('dragleave', () => {
+      btn.classList.remove('is-drop-target');
+      if (springLoadTargetDate === dateKey) clearSpringLoad();
+    });
+    btn.addEventListener('drop', (e) => {
+      e.preventDefault();
+      btn.classList.remove('is-drop-target');
+      clearSpringLoad();
+      const taskId = draggedTaskIdV2 || e.dataTransfer?.getData('text/plain');
+      if (taskId) void moveTaskToDateKeepBucket(taskId, dateKey);
+    });
+    container.append(btn);
+  }
+}
+
+// --- 2. Auto-Surfaced D-1 / D-0 Due Date Alert Strip ---
+function renderDueAlertStrip() {
+  const strip = document.querySelector('#due-alert-strip');
+  if (!strip) return;
+  const todayKey = taipeiDateKey();
+  const showPersonalSources = hasPersonalReminderSources();
+
+  const alertTasks = tasks
+    .filter((t) => {
+      if (t.status === 'done' || !t.dueDate) return false;
+      if (t.plannedDate === todayKey) return false;
+      const diff = daysBetweenDateKeys(todayKey, t.dueDate);
+      return diff !== null && diff <= 1;
+    })
+    .sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''));
+
+  strip.replaceChildren();
+  strip.hidden = !currentUser || alertTasks.length === 0;
+  if (strip.hidden) return;
+
+  alertTasks.slice(0, 4).forEach((task) => {
+    const diff = daysBetweenDateKeys(todayKey, task.dueDate);
+    const badgeLabel = diff < 0 ? `已逾期 ${Math.abs(diff)} 天` : (diff === 0 ? '今天截止' : '明天截止');
+    const shortDate = task.dueDate.slice(5).replace('-', '/');
+
+    const row = document.createElement('div');
+    row.className = 'due-alert-row';
+    const left = document.createElement('div');
+    left.className = 'due-alert-left';
+    const badge = document.createElement('span');
+    badge.className = 'due-alert-badge';
+    badge.textContent = badgeLabel;
+    const title = document.createElement('span');
+    title.className = 'due-alert-title';
+    title.textContent = task.name;
+    left.append(badge, title);
+
+    if (showPersonalSources && task.externalListName) {
+      const src = document.createElement('span');
+      src.className = `v2-source-pill ${sourceBadgeClass(task.externalListName)}`;
+      src.textContent = task.externalListName;
+      left.append(src);
+    }
+
+    const right = document.createElement('div');
+    right.className = 'due-alert-right';
+    const dateSpan = document.createElement('span');
+    dateSpan.className = 'due-alert-date';
+    dateSpan.textContent = `${shortDate} 截止`;
+    const planBtn = document.createElement('button');
+    planBtn.type = 'button';
+    planBtn.className = 'pill-btn is-accent';
+    planBtn.textContent = '排入今日';
+    planBtn.addEventListener('click', async () => {
+      await moveTaskToDate(task, todayKey);
+    });
+    right.append(dateSpan, planBtn);
+    row.append(left, right);
+    strip.append(row);
+  });
+}
+
+// --- 3. Shared Bucketed Day Timeline (Today + Calendar Pre-Planning) ---
+let draggedTaskIdV2 = null;
+let draggedDateKeyV2 = null;
+let lastV2DragEndMs = 0;
+let springLoadTimer = null;
+let springLoadTargetDate = null;
+
+function clearSpringLoad() {
+  if (springLoadTimer) {
+    window.clearTimeout(springLoadTimer);
+    springLoadTimer = null;
+  }
+  springLoadTargetDate = null;
+  document.querySelectorAll('.is-spring-loading').forEach((el) => el.classList.remove('is-spring-loading'));
+}
+
+function scheduleSpringLoad(el, dateKey, mode) {
+  if (!dateKey || !draggedTaskIdV2) return;
+  const currentKey = mode === 'calendar' ? selectedDateKey : selectedPlannerDateKey;
+  if (dateKey === currentKey) {
+    clearSpringLoad();
+    return;
+  }
+  if (springLoadTargetDate === dateKey) return;
+  clearSpringLoad();
+  springLoadTargetDate = dateKey;
+  el.classList.add('is-spring-loading');
+  springLoadTimer = window.setTimeout(() => {
+    const switchedDate = dateKey;
+    clearSpringLoad();
+    if (mode === 'calendar') {
+      setSelectedDate(switchedDate, true);
+    } else {
+      void selectPlannerDate(switchedDate);
+      renderWeekStrip();
+    }
+  }, 700);
+}
+
+function resetV2DragState() {
+  clearSpringLoad();
+  draggedTaskIdV2 = null;
+  draggedDateKeyV2 = null;
+  lastV2DragEndMs = Date.now();
+  document.querySelectorAll('.timeline-bucket.is-drop-target, .week-day-cell.is-drop-target, .calendar-day.is-drop-target').forEach((el) => {
+    el.classList.remove('is-drop-target');
+  });
+}
+
+async function moveTaskToDateKeepBucket(taskId, targetDateKey) {
+  resetV2DragState();
+  if (!currentUser || !taskId || !targetDateKey) return;
+  const task = tasks.find((t) => t.id === taskId);
+  if (!task || task.plannedDate === targetDateKey) return;
+  try {
+    if (task.plannedDate && task.plannedDate < taipeiDateKey()) {
+      await ensureHistoricalSnapshot(task.plannedDate);
+    }
+    await updateDoc(doc(db, 'users', currentUser.uid, 'tasks', task.id), {
+      plannedDate: targetDateKey,
+      updatedAt: serverTimestamp(),
+    });
+    const shortDate = targetDateKey.slice(5).replace('-', '/');
+    const msg = `已將「${task.name}」改排至 ${shortDate}`;
+    if (todayQuickFeedback && !views.today.hidden) {
+      todayQuickFeedback.textContent = msg;
+      window.setTimeout(() => {
+        if (todayQuickFeedback.textContent === msg) todayQuickFeedback.textContent = '';
+      }, 2800);
+    } else if (authMessage) {
+      authMessage.textContent = msg;
+    }
+  } catch (error) {
+    console.error('跨日改排待辦失敗：', error.code || error.message);
+  }
+}
+
+async function dropTaskIntoBucket(taskId, targetBucket, targetDateKey) {
+  resetV2DragState();
+  if (!currentUser || !taskId) return;
+  const task = tasks.find((t) => t.id === taskId);
+  if (!task) return;
+  const nextBucket = ['unassigned', 'morning', 'afternoon', 'evening'].includes(targetBucket)
+    ? targetBucket
+    : 'unassigned';
+  try {
+    await updateDoc(doc(db, 'users', currentUser.uid, 'tasks', task.id), {
+      plannedDate: targetDateKey,
+      timeBucket: nextBucket,
+      timeBucketLockedByWeb: true,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.error('更新待辦時段失敗：', error.code || error.message);
+  }
+}
+
+function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
+  let pressTimer = null;
+  let startX = 0;
+  let startY = 0;
+  let isLongDragging = false;
+  let hoveredBucketEl = null;
+
+  const clearTimer = () => {
+    if (pressTimer) {
+      window.clearTimeout(pressTimer);
+      pressTimer = null;
+    }
+  };
+
+  const cleanupDrag = () => {
+    clearTimer();
+    clearSpringLoad();
+    if (isLongDragging) {
+      isLongDragging = false;
+      draggedTaskIdV2 = null;
+      card.classList.remove('is-dragging');
+      card.style.touchAction = 'pan-y';
+      if (hoveredBucketEl) hoveredBucketEl.classList.remove('is-drop-target');
+      hoveredBucketEl = null;
+    }
+  };
+
+  card.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    if (e.target.closest('button, input, a')) return;
+    startX = e.clientX;
+    startY = e.clientY;
+    clearTimer();
+    pressTimer = window.setTimeout(() => {
+      isLongDragging = true;
+      draggedTaskIdV2 = taskId;
+      card.classList.add('is-dragging');
+      card.style.touchAction = 'none';
+      try { card.setPointerCapture(e.pointerId); } catch {}
+      if (navigator.vibrate) navigator.vibrate(15);
+    }, 300);
+  });
+
+  card.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'touch') return;
+    if (!isLongDragging) {
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) {
+        clearTimer();
+      }
+      return;
+    }
+    e.preventDefault();
+    const target = document.elementFromPoint(e.clientX, e.clientY);
+    const dropEl = target?.closest?.('.timeline-bucket, .week-day-cell, .calendar-day');
+    if (hoveredBucketEl && hoveredBucketEl !== dropEl) {
+      hoveredBucketEl.classList.remove('is-drop-target');
+      clearSpringLoad();
+    }
+    if (dropEl && (dropEl.matches('.week-day-cell, .calendar-day') || rootContainer.contains(dropEl))) {
+      hoveredBucketEl = dropEl;
+      hoveredBucketEl.classList.add('is-drop-target');
+      if (dropEl.matches('.week-day-cell')) {
+        scheduleSpringLoad(dropEl, dropEl.dataset.date, 'today');
+      } else if (dropEl.matches('.calendar-day')) {
+        scheduleSpringLoad(dropEl, dropEl.dataset.date, 'calendar');
+      } else {
+        clearSpringLoad();
+      }
+    } else {
+      hoveredBucketEl = null;
+      clearSpringLoad();
+    }
+  }, { passive: false });
+
+  card.addEventListener('pointerup', (e) => {
+    if (e.pointerType !== 'touch') return;
+    const dropDate = hoveredBucketEl?.dataset?.date || null;
+    const dropBucket = hoveredBucketEl?.dataset?.bucket || null;
+    const activeTargetDate = rootContainer.id === 'calendar-day-timeline'
+      ? (selectedDateKey || dateKey)
+      : (selectedPlannerDateKey || dateKey);
+    const wasDragging = isLongDragging;
+    cleanupDrag();
+    if (wasDragging) {
+      lastV2DragEndMs = Date.now();
+      if (dropDate) void moveTaskToDateKeepBucket(taskId, dropDate);
+      else if (dropBucket) void dropTaskIntoBucket(taskId, dropBucket, activeTargetDate);
+    }
+  });
+
+  card.addEventListener('pointercancel', cleanupDrag);
+}
+
+function buildV2TaskCard(task, { readOnly = false, dateKey = null, showPlanToday = false, showSource = false } = {}) {
+  const card = document.createElement('article');
+  card.className = 'v2-task-card';
+  card.dataset.id = task.id;
+
+  const isDone = task.status === 'done';
+  if (!readOnly && dateKey) {
+    card.draggable = true;
+    card.addEventListener('dragstart', (e) => {
+      if (e.target.closest('button')) { e.preventDefault(); return; }
+      draggedTaskIdV2 = task.id;
+      draggedDateKeyV2 = dateKey;
+      card.classList.add('is-dragging');
+      e.dataTransfer?.setData('text/plain', task.id);
+    });
+    card.addEventListener('dragend', () => {
+      card.classList.remove('is-dragging');
+      resetV2DragState();
+    });
+  }
+
+  if (!readOnly) {
+    card.title = dateKey ? '點擊開啟編輯，按住可拖移時段' : '點擊開啟編輯';
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('button, input, a')) return;
+      if (Date.now() - lastV2DragEndMs < 250) return;
+      openTaskEditor(task);
+    });
+  }
+
+  const checkBtn = document.createElement('button');
+  checkBtn.type = 'button';
+  checkBtn.className = `v2-task-check${isDone ? ' is-done' : ''}`;
+  checkBtn.textContent = isDone ? '✓' : '';
+  checkBtn.disabled = readOnly;
+  checkBtn.setAttribute('aria-label', isDone ? `復原「${task.name}」` : `完成「${task.name}」`);
+  checkBtn.addEventListener('click', async () => {
+    if (readOnly) return;
+    if (isDone) await undoTaskCompletion(task);
+    else await saveTaskStatus(task, 'done', dateKey ? 'today' : 'inbox');
+  });
+
+  const copy = document.createElement('div');
+  copy.className = 'v2-task-copy';
+
+  const titleRow = document.createElement('div');
+  titleRow.className = 'v2-task-title-row';
+  const title = document.createElement('p');
+  title.className = `v2-task-title${isDone ? ' is-done' : ''}`;
+  title.textContent = task.name;
+  titleRow.append(title);
+
+  if (task.reminderTime) {
+    const timePill = document.createElement('span');
+    timePill.className = 'v2-time-pill';
+    timePill.textContent = task.reminderTime;
+    titleRow.append(timePill);
+  }
+  copy.append(titleRow);
+
+  const metaRow = document.createElement('div');
+  metaRow.className = 'v2-task-meta';
+  if (showSource && task.externalListName) {
+    const srcPill = document.createElement('span');
+    srcPill.className = `v2-source-pill ${sourceBadgeClass(task.externalListName)}`;
+    srcPill.textContent = task.externalListName;
+    metaRow.append(srcPill);
+  }
+  if (task.dueDate) {
+    const cd = formatDueCountdown(task.dueDate);
+    if (cd) {
+      const duePill = document.createElement('span');
+      duePill.className = `v2-due-pill${cd.urgent ? '' : ' is-safe'}`;
+      duePill.textContent = cd.text;
+      metaRow.append(duePill);
+    }
+  }
+  const metaParts = [];
+  if (Number.isFinite(task.estimatedMinutes) && task.estimatedMinutes > 0) {
+    metaParts.push(`估時 ${task.estimatedMinutes}m`);
+  }
+  if (task.importance && task.importance !== 'none' && importanceLabels[task.importance]) {
+    metaParts.push(`${importanceLabels[task.importance]}重要`);
+  }
+  if (task.note) metaParts.push(task.note);
+  if (metaParts.length) {
+    const metaText = document.createElement('span');
+    metaText.className = 'v2-meta-text';
+    metaText.textContent = metaParts.join(' · ');
+    metaRow.append(metaText);
+  }
+  if (metaRow.children.length) copy.append(metaRow);
+
+  const actions = document.createElement('div');
+  actions.className = 'v2-card-actions';
+  if (showPlanToday && !readOnly) {
+    const planBtn = document.createElement('button');
+    planBtn.type = 'button';
+    planBtn.className = 'pill-btn is-accent';
+    planBtn.textContent = '排入今日';
+    planBtn.addEventListener('click', () => { void moveTaskToDate(task, taipeiDateKey()); });
+    actions.append(planBtn);
+  }
+
+  card.append(checkBtn, copy);
+  if (actions.children.length) card.append(actions);
+  return card;
+}
+
+function buildV2EventCard(item, { readOnly = false } = {}) {
+  const row = document.createElement('article');
+  row.className = 'v2-event-card';
+  const color = eventCategoryColor(item.category);
+  row.style.setProperty('--cat-color', color);
+  row.style.borderColor = `${color}59`;
+  row.style.backgroundColor = `${color}14`;
+
+  const bar = document.createElement('span');
+  bar.className = 'v2-event-bar';
+  const timeCol = document.createElement('div');
+  timeCol.className = 'v2-event-time';
+  const timeStrong = document.createElement('strong');
+  timeStrong.textContent = item.allDay
+    ? '全天'
+    : (item.endTime ? `${item.startTime}–${item.endTime}` : (item.startTime || '未設時間'));
+  const timeSub = document.createElement('span');
+  timeSub.textContent = item.calendarProvider === 'google' ? 'Google 日曆' : '固定行程';
+  timeCol.append(timeStrong, timeSub);
+
+  const copy = document.createElement('div');
+  copy.className = 'v2-event-copy';
+  const title = document.createElement('p');
+  title.className = 'v2-event-title';
+  title.textContent = item.name;
+  copy.append(title);
+  if (item.note) {
+    const note = document.createElement('p');
+    note.className = 'v2-event-note';
+    note.textContent = item.note;
+    copy.append(note);
+  }
+
+  const right = document.createElement('div');
+  right.className = 'v2-event-right';
+  const catPill = document.createElement('span');
+  catPill.className = 'v2-cat-pill';
+  catPill.style.borderColor = `${color}73`;
+  catPill.style.backgroundColor = `${color}26`;
+  const dot = document.createElement('span');
+  dot.className = 'v2-cat-dot';
+  const catLabel = document.createElement('span');
+  catLabel.textContent = item.category || '其他';
+  catPill.append(dot, catLabel);
+  right.append(catPill);
+
+  if (!readOnly) {
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'v2-text-action';
+    editBtn.textContent = '編輯';
+    editBtn.addEventListener('click', () => openEventEditor(item));
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'v2-text-action is-danger';
+    delBtn.textContent = '刪除';
+    delBtn.addEventListener('click', async () => {
+      const prompt = item.recurrenceGroupId
+        ? `確定只刪除「${item.name}」這一天的重複行程？`
+        : `確定刪除行程「${item.name}」？`;
+      if (!window.confirm(prompt)) return;
+      try {
+        if (item.date < taipeiDateKey()) await ensureHistoricalSnapshot(item.date);
+        await deleteDoc(doc(db, 'users', currentUser.uid, 'events', item.id));
+      } catch (err) {
+        console.error('刪除行程失敗：', err);
+      }
+    });
+    right.append(editBtn, delBtn);
+  }
+
+  row.append(bar, timeCol, copy, right);
+  return row;
+}
+
+function buildGlowingNowIndicator(nextItemMinutes) {
+  const wrap = document.createElement('div');
+  wrap.className = 'now-indicator-v2';
+  const pill = document.createElement('div');
+  pill.className = 'now-pill-v2';
+  const dot = document.createElement('span');
+  dot.className = 'now-dot-v2';
+  const lbl = document.createElement('span');
+  lbl.className = 'now-label-v2';
+  lbl.textContent = '現在';
+  const clk = document.createElement('span');
+  clk.className = 'now-clock-v2';
+  clk.textContent = currentTaipeiTimeLabel();
+  pill.append(dot, lbl, clk);
+
+  const line = document.createElement('div');
+  line.className = 'now-line-v2';
+  wrap.append(pill, line);
+
+  if (Number.isFinite(nextItemMinutes)) {
+    const diff = nextItemMinutes - currentTaipeiMinutes();
+    if (diff > 0) {
+      const nextText = document.createElement('span');
+      nextText.className = 'now-next-v2';
+      nextText.textContent = `距離下一項還有 ${formatDurationMinutes(diff)}`;
+      wrap.append(nextText);
+    }
+  }
+  return wrap;
+}
+
+function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsList = [], readOnly = false, showNowLine = false } = {}) {
+  if (!container) return;
+  container.replaceChildren();
+  const showSource = hasPersonalReminderSources();
+  const activePeriod = showNowLine ? currentPeriodBucketId() : null;
+  const nowMinutes = currentTaipeiMinutes();
+
+  const bucketsMap = {
+    unassigned: { events: [], tasks: [] },
+    morning: { events: [], tasks: [] },
+    afternoon: { events: [], tasks: [] },
+    evening: { events: [], tasks: [] },
+  };
+
+  eventsList.forEach((ev) => {
+    bucketsMap[resolveEventBucket(ev)].events.push(ev);
+  });
+  tasksList.forEach((t) => {
+    bucketsMap[resolveTaskBucket(t)].tasks.push(t);
+  });
+
+  // Sort items inside each bucket
+  Object.values(bucketsMap).forEach((b) => {
+    b.events.sort((a, c) => (eventStartMinutes(a) ?? -1) - (eventStartMinutes(c) ?? -1));
+    b.tasks.sort((a, c) => {
+      const ta = timeStringToMinutes(a.reminderTime);
+      const tc = timeStringToMinutes(c.reminderTime);
+      if (ta !== null && tc !== null && ta !== tc) return ta - tc;
+      if (ta !== null && tc === null) return -1;
+      if (ta === null && tc !== null) return 1;
+      const oa = Number.isFinite(a.timelineOrder) ? a.timelineOrder : (a.todayOrder ?? 9999);
+      const oc = Number.isFinite(c.timelineOrder) ? c.timelineOrder : (c.todayOrder ?? 9999);
+      return oa - oc || getCreatedTime(a) - getCreatedTime(c);
+    });
+  });
+
+  V2_BUCKETS.forEach((meta) => {
+    const data = bucketsMap[meta.id];
+    const isActive = activePeriod === meta.id;
+    // Always show morning/afternoon/evening; show unassigned if it has items or not readOnly
+    if (meta.id === 'unassigned' && data.tasks.length === 0 && readOnly) return;
+
+    const section = document.createElement('section');
+    section.className = `timeline-bucket${isActive ? ' is-active-period' : ''}`;
+    section.dataset.bucket = meta.id;
+
+    if (!readOnly) {
+      section.addEventListener('dragover', (e) => {
+        if (!draggedTaskIdV2) return;
+        e.preventDefault();
+        section.classList.add('is-drop-target');
+      });
+      section.addEventListener('dragleave', (e) => {
+        if (!section.contains(e.relatedTarget)) {
+          section.classList.remove('is-drop-target');
+        }
+      });
+      section.addEventListener('drop', (e) => {
+        e.preventDefault();
+        section.classList.remove('is-drop-target');
+        const taskId = draggedTaskIdV2 || e.dataTransfer?.getData('text/plain');
+        if (taskId) void dropTaskIntoBucket(taskId, meta.id, dateKey);
+      });
+    }
+
+    const header = document.createElement('div');
+    header.className = 'bucket-header';
+    const titleGroup = document.createElement('div');
+    titleGroup.className = 'bucket-title-group';
+    const dot = document.createElement('span');
+    dot.className = `bucket-dot is-${meta.id}`;
+    const title = document.createElement('span');
+    title.className = 'bucket-title';
+    title.textContent = meta.label;
+    const range = document.createElement('span');
+    range.className = 'bucket-range';
+    range.textContent = meta.range;
+    titleGroup.append(dot, title, range);
+    if (isActive) {
+      const badge = document.createElement('span');
+      badge.className = 'active-period-badge';
+      badge.textContent = '進行中';
+      titleGroup.append(badge);
+    }
+
+    const countParts = [];
+    if (data.events.length) countParts.push(`${data.events.length} 行程`);
+    if (data.tasks.length) countParts.push(`${data.tasks.length} 待辦`);
+    const countSpan = document.createElement('span');
+    countSpan.className = 'bucket-count';
+    countSpan.textContent = countParts.length ? countParts.join(' · ') : '0 項';
+    header.append(titleGroup, countSpan);
+
+    const itemsWrap = document.createElement('div');
+    itemsWrap.className = 'bucket-items';
+
+    // Interleave events & timed/untimed tasks, and place glowing Now line in active period
+    const merged = [
+      ...data.events.map((ev) => ({ kind: 'event', mins: eventStartMinutes(ev) ?? -1, item: ev })),
+      ...data.tasks.map((tk) => ({ kind: 'task', mins: timeStringToMinutes(tk.reminderTime), item: tk })),
+    ];
+    merged.sort((a, b) => {
+      const ma = a.mins === null ? 9999 : a.mins;
+      const mb = b.mins === null ? 9999 : b.mins;
+      if (ma !== mb) return ma - mb;
+      return a.kind === 'event' ? -1 : 1;
+    });
+
+    let nowInserted = false;
+    const findNextFutureMins = (startIdx) => {
+      for (let i = startIdx; i < merged.length; i += 1) {
+        if (merged[i].mins !== null && merged[i].mins > nowMinutes) return merged[i].mins;
+      }
+      return null;
+    };
+
+    merged.forEach((entry, idx) => {
+      if (isActive && !nowInserted && (entry.mins === null || entry.mins > nowMinutes)) {
+        itemsWrap.append(buildGlowingNowIndicator(findNextFutureMins(idx)));
+        nowInserted = true;
+      }
+      if (entry.kind === 'event') {
+        itemsWrap.append(buildV2EventCard(entry.item, { readOnly }));
+      } else {
+        const card = buildV2TaskCard(entry.item, { readOnly, dateKey, showSource });
+        if (!readOnly) attachMobileLongPressDrag(card, entry.item.id, dateKey, container);
+        itemsWrap.append(card);
+      }
+    });
+
+    if (isActive && !nowInserted) {
+      itemsWrap.append(buildGlowingNowIndicator(null));
+    }
+
+    if (merged.length === 0 && !isActive) {
+      const emptyHint = document.createElement('p');
+      emptyHint.className = 'bucket-empty-hint';
+      emptyHint.textContent = meta.id === 'unassigned'
+        ? '目前沒有未指定時段的待辦'
+        : '尚無安排，可將待辦卡片拖移至此時段';
+      itemsWrap.append(emptyHint);
+    }
+
+    if (!readOnly) {
+      const dropHint = document.createElement('div');
+      dropHint.className = 'bucket-drop-hint';
+      dropHint.textContent = `放開即可排入「${meta.label}」`;
+      itemsWrap.append(dropHint);
+    }
+
+    section.append(header, itemsWrap);
+    container.append(section);
+  });
+}
+
+// --- 4. Calendar Selected-Day Shared Timeline ---
+function renderCalendarDayTimeline() {
+  const container = document.querySelector('#calendar-day-timeline');
+  if (!container) return;
+  const dateKey = selectedDateKey || taipeiDateKey();
+  const dayEvents = eventsForDate(dateKey);
+  const dayTasks = getTasksForDate(dateKey, true);
+  updateCount(scheduleCount, dayEvents.length + dayTasks.length, '個安排');
+  scheduleEmpty.hidden = (dayEvents.length + dayTasks.length) > 0 || !currentUser;
+  renderBucketedDayTimeline(container, dateKey, {
+    tasksList: dayTasks,
+    eventsList: dayEvents,
+    readOnly: false,
+    showNowLine: dateKey === taipeiDateKey(),
+  });
+}
+
+// --- 5. Inbox View v2 (Source Filter + Countdown + Multi-Account Auto-Hide) ---
+function renderInboxV2(inboxTasks) {
+  if (!inboxList) return;
+  const showPersonal = hasPersonalReminderSources();
+  const sourceSelect = document.querySelector('#task-source-list');
+  const filtersBar = document.querySelector('#inbox-source-filters');
+  const kickerEl = document.querySelector('#inbox-kicker');
+  const descEl = document.querySelector('#inbox-description');
+
+  if (sourceSelect) sourceSelect.hidden = !showPersonal;
+  if (kickerEl) {
+    kickerEl.textContent = showPersonal ? 'TASK BACKLOG · SYNCED FROM REMINDERS' : 'TASK BACKLOG';
+  }
+  if (descEl) {
+    descEl.textContent = showPersonal
+      ? '彙整「學校行程／工作」尚未排定執行日的截止任務，以及「Reminders」無日期生活雜事。'
+      : '先記下還沒排定執行日的任務與截止項目，之後一鍵排入今日或行事曆。';
+  }
+
+  if (filtersBar) {
+    filtersBar.hidden = !showPersonal;
+    if (showPersonal) {
+      const counts = {
+        all: inboxTasks.length,
+        '學校行程': inboxTasks.filter((t) => t.externalListName === '學校行程').length,
+        '工作': inboxTasks.filter((t) => t.externalListName === '工作').length,
+        Reminders: inboxTasks.filter((t) => !t.externalListName || t.externalListName === 'Reminders').length,
+      };
+      const defs = [
+        { id: 'all', label: `全部 (${counts.all})` },
+        { id: '學校行程', label: `學校行程 · Due Date (${counts['學校行程']})` },
+        { id: '工作', label: `工作 · Due Date (${counts['工作']})` },
+        { id: 'Reminders', label: `Reminders · 生活雜事 (${counts.Reminders})` },
+      ];
+      filtersBar.replaceChildren();
+      defs.forEach((def) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `source-filter-pill${activeInboxSourceFilter === def.id ? ' is-active' : ''}`;
+        btn.textContent = def.label;
+        btn.addEventListener('click', () => {
+          activeInboxSourceFilter = def.id;
+          renderInboxV2(getInboxTasks());
+        });
+        filtersBar.append(btn);
+      });
+    } else {
+      activeInboxSourceFilter = 'all';
+      filtersBar.replaceChildren();
+    }
+  }
+
+  const filtered = inboxTasks.filter((t) => {
+    if (!showPersonal || activeInboxSourceFilter === 'all') return true;
+    if (activeInboxSourceFilter === 'Reminders') {
+      return !t.externalListName || t.externalListName === 'Reminders';
+    }
+    return t.externalListName === activeInboxSourceFilter;
+  });
+
+  const dueTasks = filtered
+    .filter((t) => Boolean(t.dueDate))
+    .sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''));
+  const undatedTasks = filtered.filter((t) => !t.dueDate);
+
+  inboxList.replaceChildren();
+  const appendGroup = (headingText, list) => {
+    if (!list.length) return;
+    const group = document.createElement('div');
+    group.className = 'inbox-group';
+    const h = document.createElement('h3');
+    h.className = 'inbox-group-title';
+    h.textContent = headingText;
+    const wrap = document.createElement('div');
+    wrap.className = 'inbox-group-list';
+    list.forEach((task) => {
+      wrap.append(buildV2TaskCard(task, { showPlanToday: true, showSource: showPersonal }));
+    });
+    group.append(h, wrap);
+    inboxList.append(group);
+  };
+
+  appendGroup('截止日追蹤（截止前 1 天自動浮現今日頂部）', dueTasks);
+  appendGroup(showPersonal ? '生活雜事與未排程待辦' : '未排程待辦', undatedTasks);
+}
+
+// --- 6. Modal & Navigation Bindings ---
+const addEventDialog = document.querySelector('#add-event-dialog');
+const xpHistoryDialog = document.querySelector('#xp-history-dialog');
+
+function openAddEventModal(defaultDateKey) {
+  if (!addEventDialog) return;
+  const dateKey = defaultDateKey || selectedDateKey || selectedPlannerDateKey || taipeiDateKey();
+  eventDateInput.value = dateKey;
+  scheduleFeedback.textContent = '';
+  if (!addEventDialog.open) addEventDialog.showModal();
+  document.querySelector('#event-name')?.focus();
+}
+
+document.querySelector('#open-add-event-modal')?.addEventListener('click', () => openAddEventModal(selectedDateKey));
+document.querySelector('#selected-day-add-event-btn')?.addEventListener('click', () => openAddEventModal(selectedDateKey));
+document.querySelector('#week-add-event-btn')?.addEventListener('click', () => openAddEventModal(selectedPlannerDateKey));
+document.querySelector('#close-add-event-dialog')?.addEventListener('click', () => addEventDialog?.close());
+document.querySelector('#cancel-add-event')?.addEventListener('click', () => addEventDialog?.close());
+addEventDialog?.addEventListener('click', (e) => { if (e.target === addEventDialog) addEventDialog.close(); });
+
+document.querySelector('#inline-level-pill')?.addEventListener('click', () => xpHistoryDialog?.showModal());
+document.querySelector('#mobile-level-pill')?.addEventListener('click', () => xpHistoryDialog?.showModal());
+document.querySelector('#close-xp-history-dialog')?.addEventListener('click', () => xpHistoryDialog?.close());
+xpHistoryDialog?.addEventListener('click', (e) => { if (e.target === xpHistoryDialog) xpHistoryDialog.close(); });
+
+document.querySelector('#week-prev-btn')?.addEventListener('click', () => {
+  weekStripOffsetDays -= 7;
+  renderWeekStrip();
+});
+document.querySelector('#week-next-btn')?.addEventListener('click', () => {
+  weekStripOffsetDays += 7;
+  renderWeekStrip();
+});
+document.querySelector('#week-today-btn')?.addEventListener('click', () => {
+  weekStripOffsetDays = 0;
+  void selectPlannerDate(taipeiDateKey());
+  renderWeekStrip();
+});
+
+document.querySelector('#delete-edit-task')?.addEventListener('click', async () => {
+  if (!currentUser || !editingTaskId) return;
+  const task = tasks.find((t) => t.id === editingTaskId);
+  if (!task) return;
+  if (!window.confirm(`確定刪除待辦「${task.name}」？`)) return;
+  await deleteTaskAndKeepCompletion(task);
+  closeTaskEditor();
+});
+
 showToday();
+renderWeekStrip();
 window.setInterval(showToday, 1000);
 window.setInterval(() => {
   void checkPlannerDateBoundary();
@@ -3676,3 +4585,176 @@ getRedirectResult(auth).catch((error) => {
   redirectErrorMessage = googleSignInErrorMessage(error);
   if (!auth.currentUser) authMessage.textContent = redirectErrorMessage;
 });
+
+
+// ============================================================================
+// Google Calendar Integration UI Controller (Option A)
+// ============================================================================
+let gcalIntegrationState = { connected: false, calendars: [], excludedCalendarNames: ['學校行程'] };
+let stopGcalDocListener = null;
+let gcalBusy = false;
+
+const gcalSyncBtn = document.querySelector('#calendar-sync-btn');
+const gcalSettingsBtn = document.querySelector('#calendar-sync-settings-btn');
+const gcalDialog = document.querySelector('#gcal-settings-dialog');
+const gcalCalendarListEl = document.querySelector('#gcal-calendar-list');
+const gcalStatusTextEl = document.querySelector('#gcal-sync-status-text');
+const gcalFeedbackEl = document.querySelector('#gcal-sync-feedback');
+const gcalSaveAndSyncBtn = document.querySelector('#gcal-save-and-sync-btn');
+const gcalDisconnectBtn = document.querySelector('#gcal-disconnect-btn');
+
+function renderGoogleCalendarUi() {
+  if (!gcalSyncBtn) return;
+  const connected = Boolean(gcalIntegrationState?.connected);
+  gcalSyncBtn.disabled = gcalBusy || !currentUser;
+  if (connected) {
+    gcalSyncBtn.textContent = gcalBusy ? '同步中…' : '⟳ 立即同步日曆';
+    gcalSyncBtn.classList.add('is-accent');
+    if (gcalSettingsBtn) gcalSettingsBtn.hidden = false;
+  } else {
+    gcalSyncBtn.textContent = gcalBusy ? '跳轉授權中…' : '連結 Google 日曆';
+    gcalSyncBtn.classList.remove('is-accent');
+    if (gcalSettingsBtn) gcalSettingsBtn.hidden = true;
+  }
+
+  if (gcalStatusTextEl) {
+    const ts = getTimestamp(gcalIntegrationState?.lastSyncAt);
+    const timeText = ts
+      ? new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'short' }).format(ts)
+      : '尚未同步';
+    gcalStatusTextEl.textContent = connected
+      ? `已連結 Google Calendar（每 15 分鐘自動雙向同步，Apple Calendar 自動連動）。上次同步：${timeText}`
+      : '尚未連結 Google Calendar。';
+  }
+
+  if (gcalCalendarListEl) {
+    gcalCalendarListEl.replaceChildren();
+    const cals = Array.isArray(gcalIntegrationState?.calendars) ? gcalIntegrationState.calendars : [];
+    if (!cals.length) {
+      const p = document.createElement('p');
+      p.className = 'empty-message';
+      p.textContent = '完成首次同步後會列出你的 Google 子日曆。';
+      gcalCalendarListEl.append(p);
+    } else {
+      cals.forEach((cal) => {
+        const label = document.createElement('label');
+        label.className = 'gcal-calendar-item';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = !cal.excluded;
+        cb.dataset.calName = cal.summary;
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = cal.primary ? `${cal.summary}（主日曆）` : cal.summary;
+        label.append(cb, nameSpan);
+        gcalCalendarListEl.append(label);
+      });
+    }
+  }
+}
+
+function stopGoogleCalendarListener() {
+  stopGcalDocListener?.();
+  stopGcalDocListener = null;
+  gcalIntegrationState = { connected: false, calendars: [], excludedCalendarNames: ['學校行程'] };
+  renderGoogleCalendarUi();
+}
+
+function startGoogleCalendarListener(user) {
+  stopGcalDocListener?.();
+  const ref = doc(db, 'users', user.uid, 'integrations', 'googleCalendar');
+  stopGcalDocListener = onSnapshot(ref, (snap) => {
+    gcalIntegrationState = snap.exists()
+      ? snap.data()
+      : { connected: false, calendars: [], excludedCalendarNames: ['學校行程'] };
+    renderGoogleCalendarUi();
+  }, (err) => {
+    console.warn('無法讀取 Google 日曆同步狀態：', err.code || err.message);
+  });
+}
+
+async function triggerGoogleCalendarSync(extraPayload = {}) {
+  if (!currentUser || gcalBusy) return;
+  gcalBusy = true;
+  renderGoogleCalendarUi();
+  if (gcalFeedbackEl) gcalFeedbackEl.textContent = '正在與 Google Calendar 雙向同步…';
+  try {
+    const fn = httpsCallable(functionsClient, 'googleCalendarSync');
+    const res = await fn(extraPayload);
+    const data = res?.data || {};
+    if (data.disconnected) {
+      if (gcalFeedbackEl) gcalFeedbackEl.textContent = '已中斷 Google 日曆連結。';
+      gcalDialog?.close();
+    } else {
+      const s = data.summary || {};
+      const msg = `同步完成：匯入 +${s.pulledCreated || 0} / 更新 ${s.pulledUpdated || 0} / 推送 +${s.pushedCreated || 0}`;
+      if (gcalFeedbackEl) gcalFeedbackEl.textContent = msg;
+      authMessage.textContent = msg;
+    }
+  } catch (err) {
+    const msg = err?.message || '同步失敗，請確認已完成 Firebase Functions 部署與 OAuth Secrets 設定。';
+    if (gcalFeedbackEl) gcalFeedbackEl.textContent = msg;
+    authMessage.textContent = msg;
+  } finally {
+    gcalBusy = false;
+    renderGoogleCalendarUi();
+  }
+}
+
+gcalSyncBtn?.addEventListener('click', async () => {
+  if (!currentUser || gcalBusy) return;
+  if (gcalIntegrationState?.connected) {
+    await triggerGoogleCalendarSync();
+    return;
+  }
+  gcalBusy = true;
+  renderGoogleCalendarUi();
+  try {
+    const fn = httpsCallable(functionsClient, 'googleCalendarAuthUrl');
+    const res = await fn({ returnUrl: `${window.location.origin}${window.location.pathname}` });
+    const url = res?.data?.url;
+    if (url) window.location.assign(url);
+  } catch (err) {
+    authMessage.textContent = err?.message || '無法取得 Google 日曆授權連結，請確認後端函式已部署。';
+    gcalBusy = false;
+    renderGoogleCalendarUi();
+  }
+});
+
+gcalSettingsBtn?.addEventListener('click', () => {
+  if (gcalFeedbackEl) gcalFeedbackEl.textContent = '';
+  renderGoogleCalendarUi();
+  gcalDialog?.showModal();
+});
+document.querySelector('#close-gcal-settings')?.addEventListener('click', () => gcalDialog?.close());
+document.querySelector('#cancel-gcal-settings')?.addEventListener('click', () => gcalDialog?.close());
+gcalDialog?.addEventListener('click', (e) => { if (e.target === gcalDialog) gcalDialog.close(); });
+
+gcalSaveAndSyncBtn?.addEventListener('click', async () => {
+  const excludedCalendarNames = [];
+  gcalCalendarListEl?.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+    if (!cb.checked && cb.dataset.calName) excludedCalendarNames.push(cb.dataset.calName);
+  });
+  await triggerGoogleCalendarSync({ excludedCalendarNames });
+});
+
+gcalDisconnectBtn?.addEventListener('click', async () => {
+  if (!window.confirm('確定要中斷 Google Calendar 同步嗎？既有已匯入的行程仍會保留。')) return;
+  await triggerGoogleCalendarSync({ disconnect: true });
+});
+
+// Handle OAuth callback query status (?gcal=connected / ?gcal=error)
+(() => {
+  const params = new URLSearchParams(window.location.search);
+  const gcalStatus = params.get('gcal');
+  if (!gcalStatus) return;
+  if (gcalStatus === 'connected') {
+    setActiveView('calendar');
+    authMessage.textContent = '已成功連結 Google 日曆並完成初次雙向同步！';
+  } else if (gcalStatus === 'error' || gcalStatus === 'no_refresh_token') {
+    setActiveView('calendar');
+    authMessage.textContent = 'Google 日曆授權未完成，請重試一次。';
+  }
+  params.delete('gcal');
+  const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}${window.location.hash}`;
+  window.history.replaceState({}, '', nextUrl);
+})();
