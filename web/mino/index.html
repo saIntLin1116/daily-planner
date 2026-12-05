@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111721">
+  <title>日常誌 · Mino 備考工作台</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="style.css?v=mino-v7">
+  <script type="module" src="app.js?v=mino-v7"></script>
+</head>
+<body class="mino-app">
+  <div class="mino-shell">
+    <!-- ===================== TOPBAR ===================== -->
+    <header class="mino-topbar">
+      <div class="mino-topbar-left">
+        <a class="mino-brand" href="./" aria-label="Mino 備考工作台首頁">
+          <span class="mino-brand-mark" aria-hidden="true">M</span>
+          <span class="mino-brand-copy">
+            <strong>日常誌 · 備考工作台</strong>
+            <small>MINO STUDY PLANNER</small>
+          </span>
+        </a>
+        <a class="mino-nav-pill" href="../index.html" title="切換回標準版日常誌">← 標準版</a>
+      </div>
+
+      <div class="mino-mobile-toggles" id="mobile-toggles" hidden aria-label="手機側欄切換">
+        <button class="mino-icon-pill" id="mobile-open-left" type="button" aria-controls="left-drawer" aria-expanded="false">
+          <span aria-hidden="true">☰</span><span>分類／考試</span>
+        </button>
+        <button class="mino-icon-pill" id="mobile-open-whiteboard" type="button">
+          <span aria-hidden="true">✎</span><span>白板</span>
+        </button>
+        <button class="mino-icon-pill" id="mobile-open-right" type="button" aria-controls="right-drawer" aria-expanded="false">
+          <span aria-hidden="true">✓</span><span>雜事</span>
+        </button>
+      </div>
+
+      <div class="mino-topbar-right">
+        <time class="mino-clock" id="mino-clock" aria-label="目前時間">--:--</time>
+        <span class="mino-auth-status" id="auth-status" role="status" aria-live="polite">正在連線…</span>
+        <span class="mino-demo-badge" id="demo-badge" hidden>本地試用模式</span>
+        <span class="mino-user-name" id="user-name" hidden></span>
+        <button class="mino-btn is-primary" id="google-login-btn" type="button" hidden>Google 登入</button>
+        <button class="mino-btn is-ghost" id="demo-exit-btn" type="button" hidden>結束試用</button>
+        <button class="mino-btn is-ghost" id="sign-out-btn" type="button" hidden>登出</button>
+      </div>
+    </header>
+
+    <!-- ===================== LOGIN / WELCOME GATE ===================== -->
+    <section class="mino-welcome-card" id="welcome-gate" hidden aria-live="polite">
+      <div class="mino-welcome-inner">
+        <p class="mino-kicker">MINO STUDY EDITION</p>
+        <h1>把考試章節、日曆排程與即時白板放在同一個畫面</h1>
+        <p class="mino-welcome-desc">
+          用 Google 帳號登入後，資料會獨立保存在你的個人雲端空間，與標準版日常誌的行程與待辦即時相通。也可以先啟動「本地試用模式」直接體驗全部互動功能。
+        </p>
+        <div class="mino-welcome-actions">
+          <button class="mino-btn is-primary is-lg" id="welcome-google-btn" type="button">使用 Google 登入開始</button>
+          <button class="mino-btn is-secondary is-lg" id="welcome-demo-btn" type="button">先試用預覽模式（免登入）</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== MAIN APP DASHBOARD ===================== -->
+    <div class="mino-dashboard" id="mino-dashboard" hidden>
+      <!-- TOP ROW: COLLAPSIBLE CALENDAR + QUICK WHITEBOARD -->
+      <section class="mino-top-row" aria-label="日曆與即時白板">
+        <!-- Collapsible Calendar (7-day <-> 30-day) -->
+        <section class="mino-panel mino-calendar-panel" id="calendar-panel" aria-label="行事曆">
+          <div class="mino-panel-head mino-calendar-head">
+            <div class="mino-calendar-title-group">
+              <span class="mino-kicker">CALENDAR</span>
+              <h2 class="mino-calendar-title" id="calendar-title">載入中…</h2>
+              <span class="mino-mode-chip" id="calendar-mode-chip">7 天檢視</span>
+            </div>
+            <div class="mino-calendar-controls">
+              <button class="mino-chip-btn" id="cal-prev-btn" type="button" aria-label="上一區間">‹</button>
+              <button class="mino-chip-btn is-accent" id="cal-today-btn" type="button">今天</button>
+              <button class="mino-chip-btn" id="cal-next-btn" type="button" aria-label="下一區間">›</button>
+              <button class="mino-chip-btn is-toggle" id="cal-expand-btn" type="button" aria-expanded="false">
+                <span id="cal-expand-label">展開 30 天</span>
+                <span class="mino-chevron" id="cal-expand-icon" aria-hidden="true">▾</span>
+              </button>
+              <button class="mino-chip-btn" id="cal-gcal-sync-btn" type="button" hidden>連結 Google 日曆</button>
+              <button class="mino-chip-btn" id="cal-gcal-settings-btn" type="button" hidden aria-label="Google 日曆同步設定">⚙</button>
+              <button class="mino-chip-btn is-add" id="cal-add-event-btn" type="button">＋ 行程</button>
+            </div>
+          </div>
+
+          <!-- Active Exam Focus Banner -->
+          <div class="mino-focus-banner" id="focus-banner" hidden>
+            <div class="mino-focus-banner-copy">
+              <span class="mino-focus-dot" id="focus-banner-dot"></span>
+              <span id="focus-banner-text">正在聚焦科目</span>
+            </div>
+            <button class="mino-chip-btn is-sm" id="clear-focus-btn" type="button">顯示全部行程</button>
+          </div>
+
+          <div class="mino-calendar-weekdays" aria-hidden="true">
+            <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+          </div>
+          <div class="mino-calendar-grid is-week-mode" id="calendar-cells" role="grid" aria-label="日曆日期（可將待辦拖至此處切換日期）"></div>
+
+          <div class="mino-calendar-footer">
+            <div class="mino-calendar-legend">
+              <span><i class="legend-dot is-exam-day"></i>考試／截止日</span>
+              <span><i class="legend-dot is-study"></i>讀書章節</span>
+              <span><i class="legend-dot is-event"></i>固定行程</span>
+              <span><i class="legend-dot is-misc"></i>一般待辦</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Top-Right Quick Whiteboard / Memo -->
+        <aside class="mino-panel mino-whiteboard-panel" id="whiteboard-panel" aria-label="即時白板與備忘錄">
+          <div class="mino-panel-head mino-wb-head">
+            <div>
+              <span class="mino-kicker">SCRATCHPAD</span>
+              <h2 class="mino-panel-title">即時白板</h2>
+            </div>
+            <div class="mino-wb-head-actions">
+              <span class="mino-save-indicator" id="wb-save-status">已同步</span>
+              <button class="mino-chip-btn is-sm" id="wb-expand-btn" type="button" title="放大檢視白板">⤢ 放大</button>
+            </div>
+          </div>
+          <div class="mino-wb-mount" id="whiteboard-mount"></div>
+        </aside>
+      </section>
+
+      <!-- DRAG FEEDBACK BANNER -->
+      <div class="mino-drag-banner" id="drag-status-banner" hidden role="status" aria-live="polite">
+        <span class="mino-drag-pulse" aria-hidden="true"></span>
+        <span id="drag-status-text">拖曳中：可放進早／中／晚時段，或移到上方日曆日期停留 0.7 秒自動換日</span>
+      </div>
+
+      <!-- 3-COLUMN WORKSPACE -->
+      <div class="mino-drawer-backdrop" id="mobile-drawer-backdrop" hidden></div>
+
+      <section class="mino-workspace" aria-label="三欄式工作區">
+        <!-- LEFT SIDEBAR: CATEGORIES & EXAM PROGRESS TREES -->
+        <aside class="mino-panel mino-sidebar-left" id="left-drawer" aria-label="待辦分類與考試進度">
+          <div class="mino-drawer-mobile-head">
+            <strong>分類與考試進度</strong>
+            <button class="mino-icon-close" type="button" data-close-drawers aria-label="關閉左側欄">×</button>
+          </div>
+
+          <div class="mino-sidebar-scroll" id="categories-container"></div>
+
+          <div class="mino-sidebar-footer">
+            <button class="mino-add-category-btn" id="open-add-category-btn" type="button">
+              <span aria-hidden="true">＋</span>
+              <span>新增待辦分類</span>
+            </button>
+          </div>
+        </aside>
+
+        <!-- CENTER COLUMN: SELECTED DAY TIMELINE -->
+        <main class="mino-panel mino-main-timeline" id="center-timeline-panel" aria-label="當日時間段排程">
+          <div class="mino-panel-head mino-timeline-head">
+            <div>
+              <div class="mino-timeline-kicker-row">
+                <span class="mino-kicker">DAY TIMELINE</span>
+                <span class="mino-day-rel-badge" id="selected-day-rel-badge">今天</span>
+              </div>
+              <h2 class="mino-timeline-title" id="selected-day-label">載入日期中…</h2>
+            </div>
+            <div class="mino-timeline-meta">
+              <span class="mino-count-pill" id="timeline-count-pill">0 項安排</span>
+              <button class="mino-chip-btn is-sm" id="timeline-toggle-done-btn" type="button" aria-pressed="true">隱藏已完成</button>
+              <button class="mino-chip-btn is-sm is-add" id="timeline-add-event-btn" type="button">＋ 行程</button>
+            </div>
+          </div>
+
+          <form class="mino-quick-form" id="timeline-quick-form" aria-label="快速新增當日待辦">
+            <input id="timeline-quick-input" type="text" maxlength="120" placeholder="新增待辦" required>
+            <input id="timeline-quick-estimate" class="mino-quick-min" type="number" min="5" max="720" step="5" inputmode="numeric" placeholder="分鐘" aria-label="預估分鐘">
+            <select id="timeline-quick-bucket" aria-label="選擇時段">
+              <option value="unassigned">待排時段</option>
+              <option value="morning">早 · 上午</option>
+              <option value="afternoon">中 · 下午</option>
+              <option value="evening">晚 · 晚上</option>
+            </select>
+            <button class="mino-quick-submit" type="submit" aria-label="新增待辦">＋</button>
+          </form>
+
+          <div class="mino-buckets" id="day-timeline-buckets" aria-live="polite"></div>
+        </main>
+
+        <!-- RIGHT SIDEBAR: MISC / 雜事 -->
+        <aside class="mino-panel mino-sidebar-right" id="right-drawer" aria-label="雜事待辦清單">
+          <div class="mino-drawer-mobile-head">
+            <strong>雜事待辦</strong>
+            <button class="mino-icon-close" type="button" data-close-drawers aria-label="關閉右側欄">×</button>
+          </div>
+
+          <div class="mino-panel-head mino-misc-head">
+            <div>
+              <span class="mino-kicker">MISC</span>
+              <h2 class="mino-panel-title">雜事</h2>
+            </div>
+            <span class="mino-count-pill" id="misc-count-pill">0</span>
+          </div>
+
+          <form class="mino-quick-form is-compact" id="misc-quick-form" aria-label="快速新增雜事">
+            <input id="misc-quick-input" type="text" maxlength="120" placeholder="新增雜事" required>
+            <button class="mino-quick-submit" type="submit" aria-label="新增雜事">＋</button>
+          </form>
+
+          <div class="mino-misc-scroll">
+            <ul class="mino-misc-list" id="misc-list" aria-live="polite"></ul>
+            <p class="mino-empty-hint" id="misc-empty" hidden></p>
+
+            <details class="mino-archived-details" id="misc-completed-details" hidden>
+              <summary>已完成雜事 <span id="misc-completed-count">0</span></summary>
+              <ul class="mino-misc-list is-completed" id="misc-completed-list"></ul>
+            </details>
+          </div>
+        </aside>
+      </section>
+    </div>
+  </div>
+
+  <!-- ===================== MODAL: ADD CATEGORY ===================== -->
+  <dialog class="mino-dialog" id="category-modal" aria-labelledby="category-modal-title">
+    <form class="mino-dialog-form" id="category-form">
+      <div class="mino-dialog-head">
+        <div>
+          <span class="mino-kicker">NEW CATEGORY</span>
+          <h3 id="category-modal-title">新增待辦分類</h3>
+        </div>
+        <button class="mino-icon-close" type="button" data-close-modal="category-modal" aria-label="關閉">×</button>
+      </div>
+
+      <div class="mino-field">
+        <label for="cat-name-input">分類名稱</label>
+        <input id="cat-name-input" type="text" maxlength="30" required>
+      </div>
+
+      <div class="mino-field">
+        <span class="mino-field-label">分類結構</span>
+        <div class="mino-radio-cards">
+          <label class="mino-radio-card">
+            <input type="radio" name="cat-type" value="structured" checked>
+            <span class="mino-radio-body">
+              <strong>可展開進度（兩層）</strong>
+              <small>支援子項目、截止／考試日與日曆高亮</small>
+            </span>
+          </label>
+          <label class="mino-radio-card">
+            <input type="radio" name="cat-type" value="simple">
+            <span class="mino-radio-body">
+              <strong>單層清單</strong>
+              <small>單層待辦項目</small>
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <div class="mino-field">
+        <label for="cat-color-input">代表色</label>
+        <div class="mino-color-row">
+          <input id="cat-color-input" type="color" value="#a78bfa">
+          <div class="mino-color-swatches" id="cat-color-swatches">
+            <button type="button" class="mino-swatch" data-color="#a78bfa" style="--swatch:#a78bfa" aria-label="薰衣草紫"></button>
+            <button type="button" class="mino-swatch" data-color="#76bcb5" style="--swatch:#76bcb5" aria-label="青綠"></button>
+            <button type="button" class="mino-swatch" data-color="#f59e0b" style="--swatch:#f59e0b" aria-label="琥珀黃"></button>
+            <button type="button" class="mino-swatch" data-color="#f472b6" style="--swatch:#f472b6" aria-label="粉紅"></button>
+            <button type="button" class="mino-swatch" data-color="#60a5fa" style="--swatch:#60a5fa" aria-label="天空藍"></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="mino-dialog-actions">
+        <button class="mino-btn is-ghost" type="button" data-close-modal="category-modal">取消</button>
+        <button class="mino-btn is-primary" type="submit">建立分類</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ===================== MODAL: ADD / EDIT EXAM OR PROJECT ===================== -->
+  <dialog class="mino-dialog" id="exam-modal" aria-labelledby="exam-modal-title">
+    <form class="mino-dialog-form" id="exam-form">
+      <div class="mino-dialog-head">
+        <div>
+          <span class="mino-kicker">EXAM / MILESTONE</span>
+          <h3 id="exam-modal-title">新增考試科目</h3>
+        </div>
+        <button class="mino-icon-close" type="button" data-close-modal="exam-modal" aria-label="關閉">×</button>
+      </div>
+
+      <input type="hidden" id="exam-id-input">
+      <input type="hidden" id="exam-category-id-input">
+
+      <div class="mino-field-row">
+        <div class="mino-field">
+          <label for="exam-title-input">科目／項目名稱</label>
+          <input id="exam-title-input" type="text" maxlength="40" required>
+        </div>
+        <div class="mino-field">
+          <label for="exam-range-input">範圍簡述</label>
+          <input id="exam-range-input" type="text" maxlength="30">
+        </div>
+      </div>
+
+      <div class="mino-field-row">
+        <div class="mino-field">
+          <label for="exam-date-input">考試／截止日期</label>
+          <input id="exam-date-input" type="date">
+        </div>
+        <div class="mino-field">
+          <label for="exam-color-input">代表色</label>
+          <div class="mino-color-row">
+            <input id="exam-color-input" type="color" value="#a78bfa">
+            <div class="mino-color-swatches" id="exam-color-swatches">
+              <button type="button" class="mino-swatch" data-color="#a78bfa" style="--swatch:#a78bfa" aria-label="紫色"></button>
+              <button type="button" class="mino-swatch" data-color="#60a5fa" style="--swatch:#60a5fa" aria-label="藍色"></button>
+              <button type="button" class="mino-swatch" data-color="#34d399" style="--swatch:#34d399" aria-label="綠色"></button>
+              <button type="button" class="mino-swatch" data-color="#fbbf24" style="--swatch:#fbbf24" aria-label="黃色"></button>
+              <button type="button" class="mino-swatch" data-color="#fb7185" style="--swatch:#fb7185" aria-label="玫瑰紅"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="mino-field" id="exam-initial-chapters-field">
+        <label for="exam-chapters-input">子項目（一行一項）</label>
+        <textarea id="exam-chapters-input" rows="4"></textarea>
+      </div>
+
+      <div class="mino-dialog-actions">
+        <button class="mino-btn is-danger" id="exam-delete-btn" type="button" hidden style="margin-right:auto">刪除此項目</button>
+        <button class="mino-btn is-ghost" type="button" data-close-modal="exam-modal">取消</button>
+        <button class="mino-btn is-primary" type="submit" id="exam-submit-btn">儲存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ===================== MODAL: ADD / EDIT EVENT ===================== -->
+  <dialog class="mino-dialog" id="event-modal" aria-labelledby="event-modal-title">
+    <form class="mino-dialog-form" id="event-form">
+      <div class="mino-dialog-head">
+        <div>
+          <span class="mino-kicker">FIXED EVENT</span>
+          <h3 id="event-modal-title">新增固定行程</h3>
+        </div>
+        <button class="mino-icon-close" type="button" data-close-modal="event-modal" aria-label="關閉">×</button>
+      </div>
+
+      <input type="hidden" id="event-id-input">
+      <div class="mino-field">
+        <label for="event-name-input">行程名稱</label>
+        <input id="event-name-input" type="text" maxlength="100" required>
+      </div>
+
+      <div class="mino-field-row">
+        <div class="mino-field">
+          <label for="event-date-input">日期</label>
+          <input id="event-date-input" type="date" required>
+        </div>
+        <div class="mino-field">
+          <label for="event-category-input">類別與顏色</label>
+          <div class="mino-event-cat-row">
+            <select id="event-category-input"></select>
+            <input id="event-category-color-input" type="color" value="#3b82f6" aria-label="行程類別顏色">
+            <button class="mino-chip-btn is-xs" id="event-add-cat-btn" type="button">＋ 新類別</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="mino-field mino-event-new-cat" id="event-new-cat-row" hidden>
+        <div class="mino-event-cat-row">
+          <input id="event-new-cat-name" type="text" maxlength="30" placeholder="新類別名稱">
+          <button class="mino-chip-btn is-xs is-accent" id="event-new-cat-confirm" type="button">建立</button>
+          <button class="mino-chip-btn is-xs" id="event-new-cat-cancel" type="button">取消</button>
+        </div>
+      </div>
+
+      <label class="mino-checkbox-inline">
+        <input id="event-allday-input" type="checkbox">
+        <span>全天行程</span>
+      </label>
+
+      <div class="mino-field-row" id="event-time-row">
+        <div class="mino-field">
+          <label for="event-start-input">開始時間</label>
+          <input id="event-start-input" type="time" value="09:00">
+        </div>
+        <div class="mino-field">
+          <label for="event-end-input">結束時間</label>
+          <input id="event-end-input" type="time" value="10:00">
+        </div>
+      </div>
+
+      <div class="mino-field">
+        <label for="event-note-input">備註</label>
+        <input id="event-note-input" type="text" maxlength="200">
+      </div>
+
+      <div class="mino-dialog-actions">
+        <button class="mino-btn is-danger" id="event-delete-btn" type="button" hidden style="margin-right:auto">刪除行程</button>
+        <button class="mino-btn is-ghost" type="button" data-close-modal="event-modal">取消</button>
+        <button class="mino-btn is-primary" type="submit">儲存行程</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ===================== MODAL: EDIT TASK / CHAPTER ===================== -->
+  <dialog class="mino-dialog" id="task-modal" aria-labelledby="task-modal-title">
+    <form class="mino-dialog-form" id="task-form">
+      <div class="mino-dialog-head">
+        <div>
+          <span class="mino-kicker">EDIT ITEM</span>
+          <h3 id="task-modal-title">編輯待辦／章節</h3>
+        </div>
+        <button class="mino-icon-close" type="button" data-close-modal="task-modal" aria-label="關閉">×</button>
+      </div>
+
+      <input type="hidden" id="task-id-input">
+      <div class="mino-field">
+        <label for="task-name-input">名稱</label>
+        <input id="task-name-input" type="text" maxlength="120" required>
+      </div>
+
+      <div class="mino-field-row">
+        <div class="mino-field">
+          <label for="task-date-input">排程日期</label>
+          <input id="task-date-input" type="date">
+        </div>
+        <div class="mino-field">
+          <label for="task-bucket-input">時段</label>
+          <select id="task-bucket-input">
+            <option value="unassigned">待排時段</option>
+            <option value="morning">早 · 上午</option>
+            <option value="afternoon">中 · 下午</option>
+            <option value="evening">晚 · 晚上</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="mino-field-row">
+        <div class="mino-field">
+          <label for="task-due-input">截止日期</label>
+          <input id="task-due-input" type="date">
+        </div>
+        <div class="mino-field">
+          <label for="task-estimate-input">預估時間（分鐘）</label>
+          <input id="task-estimate-input" type="number" min="1" max="1440" step="5" inputmode="numeric">
+        </div>
+      </div>
+
+      <div class="mino-field">
+        <div class="mino-duration-presets" id="task-estimate-presets" aria-label="快速套用預估時間">
+          <button type="button" class="mino-chip-btn is-xs" data-minutes="15">15 分</button>
+          <button type="button" class="mino-chip-btn is-xs" data-minutes="30">30 分</button>
+          <button type="button" class="mino-chip-btn is-xs" data-minutes="45">45 分</button>
+          <button type="button" class="mino-chip-btn is-xs" data-minutes="60">1 小時</button>
+          <button type="button" class="mino-chip-btn is-xs" data-minutes="90">1.5 小時</button>
+          <button type="button" class="mino-chip-btn is-xs" data-minutes="120">2 小時</button>
+          <button type="button" class="mino-chip-btn is-xs" data-minutes="">清除</button>
+        </div>
+      </div>
+
+      <div class="mino-field">
+        <label for="task-note-input">備註</label>
+        <textarea id="task-note-input" rows="3" maxlength="500"></textarea>
+      </div>
+
+      <div class="mino-dialog-actions">
+        <button class="mino-btn is-danger" id="task-delete-btn" type="button" style="margin-right:auto">刪除</button>
+        <button class="mino-btn is-ghost" type="button" data-close-modal="task-modal">取消</button>
+        <button class="mino-btn is-primary" type="submit">儲存變更</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ===================== MODAL: GOOGLE CALENDAR SYNC SETTINGS ===================== -->
+  <dialog class="mino-dialog" id="gcal-settings-modal" aria-labelledby="gcal-modal-title">
+    <div class="mino-dialog-head">
+      <div>
+        <span class="mino-kicker">GOOGLE CALENDAR</span>
+        <h3 id="gcal-modal-title">Google 日曆雙向同步</h3>
+      </div>
+      <button class="mino-icon-close" type="button" data-close-modal="gcal-settings-modal" aria-label="關閉">×</button>
+    </div>
+    <p class="mino-gcal-status" id="gcal-sync-status-text">尚未連結 Google Calendar。</p>
+    <div class="mino-field">
+      <span class="mino-field-label">同步子日曆</span>
+      <div class="mino-gcal-list" id="gcal-calendar-list"></div>
+    </div>
+    <p class="mino-gcal-feedback" id="gcal-sync-feedback" aria-live="polite"></p>
+    <div class="mino-dialog-actions">
+      <button class="mino-btn is-danger" id="gcal-disconnect-btn" type="button" style="margin-right:auto">中斷連結</button>
+      <button class="mino-btn is-ghost" type="button" data-close-modal="gcal-settings-modal">關閉</button>
+      <button class="mino-btn is-primary" id="gcal-save-and-sync-btn" type="button">儲存並立即同步</button>
+    </div>
+  </dialog>
+
+  <!-- ===================== MODAL: EXPANDED WHITEBOARD ===================== -->
+  <dialog class="mino-dialog is-whiteboard-modal" id="whiteboard-modal" aria-labelledby="wb-modal-title">
+    <div class="mino-dialog-head">
+      <div>
+        <span class="mino-kicker">EXPANDED SCRATCHPAD</span>
+        <h3 id="wb-modal-title">即時白板（全螢幕模式）</h3>
+      </div>
+      <button class="mino-icon-close" type="button" id="wb-modal-close-btn" aria-label="縮小返回">×</button>
+    </div>
+    <div class="mino-wb-modal-mount" id="whiteboard-modal-mount"></div>
+  </dialog>
+</body>
+</html>
