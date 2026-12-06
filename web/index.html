@@ -535,6 +535,10 @@
         </div>
         <div class="field"><label for="edit-task-name">任務名稱</label><input id="edit-task-name" maxlength="120" required></div>
         <div class="form-row">
+          <div class="field"><label for="edit-task-list">清單種類</label><select id="edit-task-list"><option value="Daily">Daily（執行清單）</option><option value="學校行程">學校行程（Due Date）</option><option value="工作">工作（Due Date）</option><option value="Reminders">Reminders（生活雜事）</option></select></div>
+          <div class="field"><label for="edit-task-time">提醒時間 <span class="optional">選填 HH:mm</span></label><input id="edit-task-time" type="time"></div>
+        </div>
+        <div class="form-row">
           <div class="field"><label for="edit-task-planned">執行日期（Do Date）<span class="optional">選填</span></label><input id="edit-task-planned" type="date"></div>
           <div class="field"><label for="edit-task-bucket">時段</label><select id="edit-task-bucket"><option value="unassigned">未指定時段</option><option value="morning">早 · 上午</option><option value="afternoon">中 · 下午</option><option value="evening">晚 · 晚上</option></select></div>
         </div>

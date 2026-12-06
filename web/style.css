@@ -2340,3 +2340,12 @@ body.ui-v2 .week-day-cell.is-spring-loading,
 body.ui-v2 #calendar-view .calendar-grid-v2 .calendar-day.is-spring-loading {
   animation: v2SpringLoadPulse 0.7s ease-out forwards;
 }
+
+/* Inbox source filter pill drop target highlight (cross-list drag) */
+body.ui-v2 .source-filter-pill.is-drop-target {
+  background: rgba(184, 85, 99, 0.34) !important;
+  border: 1.5px dashed rgba(240, 199, 203, 0.95) !important;
+  color: #fff !important;
+  transform: scale(1.04);
+  box-shadow: 0 0 12px rgba(196, 151, 156, 0.35);
+}

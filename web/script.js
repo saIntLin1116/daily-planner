@@ -2641,6 +2641,15 @@ async function moveTaskToInbox(task) {
 function openTaskEditor(task) {
   editingTaskId = task.id;
   editName.value = task.name || '';
+  const editListSelect = document.querySelector('#edit-task-list');
+  if (editListSelect) {
+    const fallbackList = task.plannedDate ? 'Daily' : 'Reminders';
+    editListSelect.value = ['Daily', '學校行程', '工作', 'Reminders'].includes(task.externalListName)
+      ? task.externalListName
+      : fallbackList;
+  }
+  const editTimeInput = document.querySelector('#edit-task-time');
+  if (editTimeInput) editTimeInput.value = task.reminderTime || '';
   const editPlannedInput = document.querySelector('#edit-task-planned');
   if (editPlannedInput) editPlannedInput.value = task.plannedDate || '';
   const editBucketSelect = document.querySelector('#edit-task-bucket');
@@ -3254,17 +3263,26 @@ editForm.addEventListener('submit', async (event) => {
     if (editingTask?.plannedDate && editingTask.plannedDate < taipeiDateKey()) {
       await ensureHistoricalSnapshot(editingTask.plannedDate);
     }
+    const editListSelect = document.querySelector('#edit-task-list');
+    const editTimeInput = document.querySelector('#edit-task-time');
     const editPlannedInput = document.querySelector('#edit-task-planned');
     const editBucketSelect = document.querySelector('#edit-task-bucket');
+    const nextListName = editListSelect?.value || editingTask?.externalListName || null;
+    const nextReminderTime = editTimeInput?.value ? editTimeInput.value.slice(0, 5) : null;
     const nextPlannedDate = editPlannedInput ? (editPlannedInput.value || null) : (editingTask?.plannedDate ?? null);
-    const nextBucket = editBucketSelect ? (editBucketSelect.value || 'unassigned') : resolveTaskBucket(editingTask);
-    const bucketChanged = nextBucket !== resolveTaskBucket(editingTask);
+    let nextBucket = editBucketSelect ? (editBucketSelect.value || 'unassigned') : resolveTaskBucket(editingTask);
+    const bucketManuallyChanged = nextBucket !== resolveTaskBucket(editingTask);
+    if (!bucketManuallyChanged && nextReminderTime && nextReminderTime !== (editingTask?.reminderTime || null)) {
+      nextBucket = computeBucketFromTime(nextReminderTime);
+    }
     await updateDoc(doc(db, 'users', currentUser.uid, 'tasks', editingTaskId), {
       name,
       importance: importanceLabels[editImportance.value] ? editImportance.value : 'none',
+      ...(nextListName ? { externalListName: nextListName } : {}),
+      reminderTime: nextReminderTime,
       plannedDate: nextPlannedDate,
       timeBucket: nextBucket,
-      timeBucketLockedByWeb: bucketChanged ? true : Boolean(editingTask?.timeBucketLockedByWeb),
+      timeBucketLockedByWeb: bucketManuallyChanged ? true : Boolean(editingTask?.timeBucketLockedByWeb),
       dueDate: editDueDate.value || null,
       estimatedMinutes: estimate,
       difficulty: editDifficulty.value || null,
@@ -3890,9 +3908,33 @@ function resetV2DragState() {
   draggedTaskIdV2 = null;
   draggedDateKeyV2 = null;
   lastV2DragEndMs = Date.now();
-  document.querySelectorAll('.timeline-bucket.is-drop-target, .week-day-cell.is-drop-target, .calendar-day.is-drop-target').forEach((el) => {
+  document.querySelectorAll('.timeline-bucket.is-drop-target, .week-day-cell.is-drop-target, .calendar-day.is-drop-target, .source-filter-pill.is-drop-target').forEach((el) => {
     el.classList.remove('is-drop-target');
   });
+}
+
+async function moveTaskToList(taskId, targetListName) {
+  resetV2DragState();
+  if (!currentUser || !taskId || !targetListName) return;
+  const task = tasks.find((t) => t.id === taskId);
+  if (!task || task.externalListName === targetListName) return;
+  try {
+    await updateDoc(doc(db, 'users', currentUser.uid, 'tasks', task.id), {
+      externalListName: targetListName,
+      updatedAt: serverTimestamp(),
+    });
+    const msg = `已將「${task.name}」移至「${targetListName}」清單`;
+    if (taskFeedback && !views.inbox.hidden) {
+      taskFeedback.textContent = msg;
+      window.setTimeout(() => {
+        if (taskFeedback.textContent === msg) taskFeedback.textContent = '';
+      }, 2800);
+    } else if (authMessage) {
+      authMessage.textContent = msg;
+    }
+  } catch (error) {
+    console.error('搬移待辦清單失敗：', error.code || error.message);
+  }
 }
 
 async function moveTaskToDateKeepBucket(taskId, targetDateKey) {
@@ -3996,12 +4038,12 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
     }
     e.preventDefault();
     const target = document.elementFromPoint(e.clientX, e.clientY);
-    const dropEl = target?.closest?.('.timeline-bucket, .week-day-cell, .calendar-day');
+    const dropEl = target?.closest?.('.timeline-bucket, .week-day-cell, .calendar-day, .source-filter-pill[data-target-list]');
     if (hoveredBucketEl && hoveredBucketEl !== dropEl) {
       hoveredBucketEl.classList.remove('is-drop-target');
       clearSpringLoad();
     }
-    if (dropEl && (dropEl.matches('.week-day-cell, .calendar-day') || rootContainer.contains(dropEl))) {
+    if (dropEl && (dropEl.matches('.week-day-cell, .calendar-day, .source-filter-pill[data-target-list]') || (rootContainer && rootContainer.contains(dropEl)))) {
       hoveredBucketEl = dropEl;
       hoveredBucketEl.classList.add('is-drop-target');
       if (dropEl.matches('.week-day-cell')) {
@@ -4019,17 +4061,19 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
 
   card.addEventListener('pointerup', (e) => {
     if (e.pointerType !== 'touch') return;
+    const dropList = hoveredBucketEl?.dataset?.targetList || null;
     const dropDate = hoveredBucketEl?.dataset?.date || null;
     const dropBucket = hoveredBucketEl?.dataset?.bucket || null;
-    const activeTargetDate = rootContainer.id === 'calendar-day-timeline'
+    const activeTargetDate = rootContainer?.id === 'calendar-day-timeline'
       ? (selectedDateKey || dateKey)
       : (selectedPlannerDateKey || dateKey);
     const wasDragging = isLongDragging;
     cleanupDrag();
     if (wasDragging) {
       lastV2DragEndMs = Date.now();
-      if (dropDate) void moveTaskToDateKeepBucket(taskId, dropDate);
-      else if (dropBucket) void dropTaskIntoBucket(taskId, dropBucket, activeTargetDate);
+      if (dropList) void moveTaskToList(taskId, dropList);
+      else if (dropDate) void moveTaskToDateKeepBucket(taskId, dropDate);
+      else if (dropBucket && activeTargetDate) void dropTaskIntoBucket(taskId, dropBucket, activeTargetDate);
     }
   });
 
@@ -4042,12 +4086,13 @@ function buildV2TaskCard(task, { readOnly = false, dateKey = null, showPlanToday
   card.dataset.id = task.id;
 
   const isDone = task.status === 'done';
-  if (!readOnly && dateKey) {
+  const isDraggableCard = !readOnly && (Boolean(dateKey) || Boolean(showPlanToday));
+  if (isDraggableCard) {
     card.draggable = true;
     card.addEventListener('dragstart', (e) => {
       if (e.target.closest('button')) { e.preventDefault(); return; }
       draggedTaskIdV2 = task.id;
-      draggedDateKeyV2 = dateKey;
+      draggedDateKeyV2 = dateKey || null;
       card.classList.add('is-dragging');
       e.dataTransfer?.setData('text/plain', task.id);
     });
@@ -4058,7 +4103,9 @@ function buildV2TaskCard(task, { readOnly = false, dateKey = null, showPlanToday
   }
 
   if (!readOnly) {
-    card.title = dateKey ? '點擊開啟編輯，按住可拖移時段' : '點擊開啟編輯';
+    card.title = dateKey
+      ? '點擊開啟編輯，按住可拖移時段或跨日'
+      : '點擊開啟編輯，按住可拖移至上方分類標籤';
     card.addEventListener('click', (e) => {
       if (e.target.closest('button, input, a')) return;
       if (Date.now() - lastV2DragEndMs < 250) return;
@@ -4412,7 +4459,11 @@ function renderCalendarDayTimeline() {
   if (!container) return;
   const dateKey = selectedDateKey || taipeiDateKey();
   const dayEvents = eventsForDate(dateKey);
-  const dayTasks = getTasksForDate(dateKey, true);
+  const plannedTasks = getTasksForDate(dateKey, true);
+  const seenIds = new Set(plannedTasks.map((t) => t.id));
+  const dueTasksForDay = tasks.filter((t) => t.dueDate === dateKey && !seenIds.has(t.id));
+  const dayTasks = [...plannedTasks, ...dueTasksForDay];
+
   updateCount(scheduleCount, dayEvents.length + dayTasks.length, '個安排');
   scheduleEmpty.hidden = (dayEvents.length + dayTasks.length) > 0 || !currentUser;
   renderBucketedDayTimeline(container, dateKey, {
@@ -4463,6 +4514,24 @@ function renderInboxV2(inboxTasks) {
         btn.type = 'button';
         btn.className = `source-filter-pill${activeInboxSourceFilter === def.id ? ' is-active' : ''}`;
         btn.textContent = def.label;
+        if (def.id !== 'all') {
+          btn.dataset.targetList = def.id;
+          btn.title = `點擊篩選，或將待辦卡片拖至此處搬移至「${def.id}」`;
+          btn.addEventListener('dragover', (e) => {
+            if (!draggedTaskIdV2) return;
+            e.preventDefault();
+            btn.classList.add('is-drop-target');
+          });
+          btn.addEventListener('dragleave', () => {
+            btn.classList.remove('is-drop-target');
+          });
+          btn.addEventListener('drop', (e) => {
+            e.preventDefault();
+            btn.classList.remove('is-drop-target');
+            const taskId = draggedTaskIdV2 || e.dataTransfer?.getData('text/plain');
+            if (taskId) void moveTaskToList(taskId, def.id);
+          });
+        }
         btn.addEventListener('click', () => {
           activeInboxSourceFilter = def.id;
           renderInboxV2(getInboxTasks());
@@ -4499,7 +4568,9 @@ function renderInboxV2(inboxTasks) {
     const wrap = document.createElement('div');
     wrap.className = 'inbox-group-list';
     list.forEach((task) => {
-      wrap.append(buildV2TaskCard(task, { showPlanToday: true, showSource: showPersonal }));
+      const card = buildV2TaskCard(task, { showPlanToday: true, showSource: showPersonal });
+      attachMobileLongPressDrag(card, task.id, null, inboxList);
+      wrap.append(card);
     });
     group.append(h, wrap);
     inboxList.append(group);
