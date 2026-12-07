@@ -416,8 +416,16 @@ function renderPlannerDayControls() {
     month: 'long', day: 'numeric', weekday: 'long', year: 'numeric',
   });
   plannerDayKicker.textContent = mode === 'history' ? 'DAY ARCHIVE' : mode === 'future' ? 'PLAN AHEAD' : 'YOUR DAY';
-  plannerDayTitle.textContent = mode === 'history' ? `${plannerDateLabel(selectedPlannerDateKey)}回顧` : mode === 'future' ? '明日要推進的事' : '今日要推進的事';
-  plannerTimelineTitle.textContent = mode === 'history' ? `${plannerDateLabel(selectedPlannerDateKey)}時間線` : mode === 'future' ? '明日時間線' : '今日時間線';
+  plannerDayTitle.textContent = mode === 'history'
+    ? `${plannerDateLabel(selectedPlannerDateKey)}回顧`
+    : mode === 'future'
+      ? `${plannerDateLabel(selectedPlannerDateKey)}要推進的事`
+      : '今日要推進的事';
+  plannerTimelineTitle.textContent = mode === 'history'
+    ? `${plannerDateLabel(selectedPlannerDateKey)}時間線`
+    : mode === 'future'
+      ? `${plannerDateLabel(selectedPlannerDateKey)}時間線`
+      : '今日時間線';
   plannerTimelineKicker.textContent = mode === 'history' ? 'DAY ARCHIVE' : mode === 'future' ? 'TOMORROW PLAN' : 'TODAY TIMELINE';
   plannerTimelineDescription.textContent = mode === 'history'
     ? '歷史快照唯讀；之後的待辦變更不會改寫這一天的紀錄。'
@@ -512,9 +520,7 @@ async function selectPlannerDate(dateKey) {
   const dateParts = /^\d{4}-\d{2}-\d{2}$/.test(dateKey || '') ? parseDateKey(dateKey) : null;
   const validDateKey = dateParts
     && makeDateKey(dateParts.getUTCFullYear(), dateParts.getUTCMonth(), dateParts.getUTCDate()) === dateKey;
-  const quickDate = [addDaysToDateKey(todayKey, -1), todayKey, addDaysToDateKey(todayKey, 1)].includes(dateKey);
-  const olderHistoryDate = validDateKey && dateKey < todayKey;
-  if (!quickDate && !olderHistoryDate) return;
+  if (!validDateKey) return;
   selectedPlannerDateKey = dateKey;
   if (selectedDateKey !== dateKey) setSelectedDate(dateKey, true);
   plannerHistorySnapshot = null;
