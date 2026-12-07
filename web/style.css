@@ -2411,8 +2411,26 @@ body.ui-v2 .v2-icon-btn.is-spinning svg {
 }
 
 /* Custom Dark HUD Hover Tooltip */
+body.ui-v2 .today-timeline-heading,
+body.ui-v2 .calendar-toolbar,
+body.ui-v2 .selected-day-heading,
+body.ui-v2 .ai-plan-panel .form-heading,
+body.ui-v2 .form-panel .form-heading {
+  overflow: visible;
+  z-index: 12;
+}
+body.ui-v2 .calendar-panel-v2 {
+  z-index: 3;
+}
+body.ui-v2 .calendar-day-timeline-panel {
+  z-index: 2;
+}
 body.ui-v2 [data-tooltip] {
   position: relative;
+}
+body.ui-v2 [data-tooltip]:hover,
+body.ui-v2 [data-tooltip]:focus-visible {
+  z-index: 40;
 }
 body.ui-v2 [data-tooltip]::after {
   content: attr(data-tooltip);
@@ -2437,11 +2455,16 @@ body.ui-v2 [data-tooltip]::after {
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48);
   opacity: 0;
   pointer-events: none;
-  z-index: 60;
+  z-index: 120;
   transition: opacity 0.14s ease, transform 0.14s ease;
 }
 body.ui-v2 [data-tooltip][data-tooltip-align="left"]::after {
   left: 0;
+  transform: translate(0, 4px);
+}
+body.ui-v2 [data-tooltip][data-tooltip-align="right"]::after {
+  left: auto;
+  right: 0;
   transform: translate(0, 4px);
 }
 body.ui-v2 [data-tooltip]:hover::after,
@@ -2450,7 +2473,9 @@ body.ui-v2 [data-tooltip]:focus-visible::after {
   transform: translate(-50%, 0);
 }
 body.ui-v2 [data-tooltip][data-tooltip-align="left"]:hover::after,
-body.ui-v2 [data-tooltip][data-tooltip-align="left"]:focus-visible::after {
+body.ui-v2 [data-tooltip][data-tooltip-align="left"]:focus-visible::after,
+body.ui-v2 [data-tooltip][data-tooltip-align="right"]:hover::after,
+body.ui-v2 [data-tooltip][data-tooltip-align="right"]:focus-visible::after {
   opacity: 1;
   transform: translate(0, 0);
 }

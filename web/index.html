@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap">
-  <link rel="stylesheet" href="style.css?v=planner-ui-v2-20261208-2">
-  <script type="module" src="script.js?v=planner-ui-v2-20261208-2"></script>
+  <link rel="stylesheet" href="style.css?v=planner-ui-v2-20261208-3">
+  <script type="module" src="script.js?v=planner-ui-v2-20261208-3"></script>
 </head>
 <body class="ui-v2">
   <main class="page-shell">
@@ -319,7 +319,7 @@
               <button class="pill-btn" id="calendar-today" type="button">回到今天</button>
             </div>
             <div class="calendar-toolbar-actions">
-              <button class="v2-icon-btn" id="calendar-sync-btn" type="button" aria-label="連結 Google 日曆" data-tooltip="連結 Google 日曆">
+              <button class="v2-icon-btn" id="calendar-sync-btn" type="button" aria-label="連結 Google 日曆" data-tooltip="連結 Google 日曆" data-tooltip-align="right">
                 <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M16.5 10a6.5 6.5 0 0 1-11.1 4.6"/>
                   <path d="M3.5 10a6.5 6.5 0 0 1 11.1-4.6"/>
@@ -327,13 +327,13 @@
                   <path d="M5.4 16.5v-2.4h2.4"/>
                 </svg>
               </button>
-              <button class="v2-icon-btn" id="calendar-sync-settings-btn" type="button" hidden aria-label="同步設定" data-tooltip="同步設定">
+              <button class="v2-icon-btn" id="calendar-sync-settings-btn" type="button" hidden aria-label="同步設定" data-tooltip="同步設定" data-tooltip-align="right">
                 <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="10" cy="10" r="2.7"/>
                   <path d="M10 2.8v1.7M10 15.5v1.7M4.9 4.9l1.2 1.2M13.9 13.9l1.2 1.2M2.8 10h1.7M15.5 10h1.7M4.9 15.1l1.2-1.2M13.9 6.1l1.2-1.2"/>
                 </svg>
               </button>
-              <button class="v2-icon-btn is-primary" id="open-add-event-modal" type="button" aria-label="新增行程" data-tooltip="新增行程">＋</button>
+              <button class="v2-icon-btn is-primary" id="open-add-event-modal" type="button" aria-label="新增行程" data-tooltip="新增行程" data-tooltip-align="right">＋</button>
             </div>
           </div>
 
@@ -359,7 +359,8 @@
             </div>
             <div class="today-timeline-counts">
               <span class="count-pill" id="schedule-count">0 個安排</span>
-              <button class="v2-icon-btn is-primary" id="selected-day-add-event-btn" type="button" aria-label="新增行程" data-tooltip="新增行程">＋</button>
+              <button class="pill-btn" id="toggle-calendar-bucket-mode" type="button" aria-pressed="false" data-tooltip="切換單一區塊或早／中／晚三時段顯示">早中晚分區：關</button>
+              <button class="v2-icon-btn is-primary" id="selected-day-add-event-btn" type="button" aria-label="新增行程" data-tooltip="新增行程" data-tooltip-align="right">＋</button>
             </div>
           </div>
           <div class="day-buckets-timeline" id="calendar-day-timeline" aria-live="polite"></div>

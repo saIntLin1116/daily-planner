@@ -4355,6 +4355,41 @@ document.querySelector('#toggle-bucket-mode')?.addEventListener('click', () => {
 });
 syncTodayBucketModeUi();
 
+const CALENDAR_BUCKET_MODE_KEY = 'dailyPlannerCalendarBucketMode';
+let calendarBucketModeEnabled = (() => {
+  try {
+    return window.localStorage.getItem(CALENDAR_BUCKET_MODE_KEY) === '1';
+  } catch {
+    return false;
+  }
+})();
+
+function syncCalendarBucketModeUi() {
+  const toggleBtn = document.querySelector('#toggle-calendar-bucket-mode');
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-pressed', String(calendarBucketModeEnabled));
+    toggleBtn.classList.toggle('is-accent', calendarBucketModeEnabled);
+    toggleBtn.textContent = calendarBucketModeEnabled ? '早中晚分區：開' : '早中晚分區：關';
+  }
+  if (selectedDateTitle) {
+    selectedDateTitle.dataset.tooltip = calendarBucketModeEnabled
+      ? '點擊待辦可編輯，按住可拖進早／中／晚時段或上方月曆跨日（停留 0.7 秒自動跳轉）'
+      : '點擊待辦可編輯，拖曳至上方月曆可跨日改排（停留 0.7 秒自動跳轉）';
+  }
+}
+
+document.querySelector('#toggle-calendar-bucket-mode')?.addEventListener('click', () => {
+  calendarBucketModeEnabled = !calendarBucketModeEnabled;
+  try {
+    window.localStorage.setItem(CALENDAR_BUCKET_MODE_KEY, calendarBucketModeEnabled ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+  syncCalendarBucketModeUi();
+  renderCalendarDayTimeline();
+});
+syncCalendarBucketModeUi();
+
 function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsList = [], readOnly = false, showNowLine = false, grouped = true } = {}) {
   if (!container) return;
   container.replaceChildren();
@@ -4591,6 +4626,7 @@ function renderCalendarDayTimeline() {
     eventsList: dayEvents,
     readOnly: false,
     showNowLine: dateKey === taipeiDateKey(),
+    grouped: calendarBucketModeEnabled,
   });
 }
 
