@@ -2487,3 +2487,42 @@ body.ui-v2 .today-timeline-description,
 body.ui-v2 #inbox-description {
   display: none !important;
 }
+
+/* ============================================================================
+   Button Alignment Centering & Completed Task Title Fix
+   ============================================================================ */
+body.ui-v2 .pill-btn,
+body.ui-v2 .small-button,
+body.ui-v2 .auth-button,
+body.ui-v2 .v2-icon-btn,
+body.ui-v2 .calendar-nav-button,
+body.ui-v2 .nav-button,
+body.ui-v2 .source-filter-pill,
+body.ui-v2 .task-add-button,
+body.ui-v2 .submit-button,
+body.ui-v2 .row-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1.25;
+}
+
+body.ui-v2 .v2-icon-btn,
+body.ui-v2 .calendar-nav-button,
+body.ui-v2 .task-add-button {
+  letter-spacing: 0 !important;
+  line-height: 1 !important;
+}
+
+/* Override legacy .is-done light background so strikethrough text has no highlight box */
+body.ui-v2 .v2-task-title.is-done {
+  background: transparent !important;
+  color: #75849a !important;
+  text-decoration: line-through;
+}
+body.ui-v2 .v2-task-check.is-done {
+  background: rgba(118, 188, 181, 0.25) !important;
+  border-color: rgba(118, 188, 181, 0.8) !important;
+  color: var(--v2-teal) !important;
+}
