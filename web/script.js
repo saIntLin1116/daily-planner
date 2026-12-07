@@ -427,11 +427,19 @@ function renderPlannerDayControls() {
       ? `${plannerDateLabel(selectedPlannerDateKey)}時間線`
       : '今日時間線';
   plannerTimelineKicker.textContent = mode === 'history' ? 'DAY ARCHIVE' : mode === 'future' ? 'TOMORROW PLAN' : 'TODAY TIMELINE';
-  plannerTimelineDescription.textContent = mode === 'history'
+  const timelineTip = mode === 'history'
     ? '歷史快照唯讀；之後的待辦變更不會改寫這一天的紀錄。'
     : mode === 'future'
-      ? '預先安排明天的待辦與行程；行程時間沿用行事曆，可從清單加入明日待辦。'
-      : '拖曳待辦可安排在行程間或現在標記前後；只調整順序，不設定開始時間。';
+      ? '預先安排該日的待辦與行程；拖曳至週曆可跨日改排。'
+      : '點擊待辦可編輯，拖曳至週曆可跨日改排（停留 0.7 秒自動跳轉）。';
+  if (plannerTimelineDescription) {
+    plannerTimelineDescription.textContent = '';
+    plannerTimelineDescription.hidden = true;
+  }
+  if (plannerTimelineTitle) {
+    plannerTimelineTitle.dataset.tooltip = timelineTip;
+    plannerTimelineTitle.dataset.tooltipAlign = 'left';
+  }
   plannerEmptyMessage.textContent = mode === 'history'
     ? '這一天的快照中沒有待辦。'
     : mode === 'future'
