@@ -4327,11 +4327,11 @@ function syncTodayBucketModeUi() {
     quickBucketSelect.hidden = !todayBucketModeEnabled;
     if (!todayBucketModeEnabled) quickBucketSelect.value = 'unassigned';
   }
-  const descEl = document.querySelector('#today-timeline-description');
-  if (descEl) {
-    descEl.textContent = todayBucketModeEnabled
-      ? '按住整張待辦卡片即可拖進早／中／晚時段或跨日（手機長按 0.3 秒）；行程沿用行事曆時間。'
-      : '點擊待辦可直接編輯，按住可拖移至週曆跨日；點右側「早中晚分區」可切換三時段檢視。';
+  const titleEl = document.querySelector('#today-timeline-title');
+  if (titleEl) {
+    titleEl.dataset.tooltip = todayBucketModeEnabled
+      ? '按住待辦卡片可拖進早／中／晚時段或週曆跨日（手機長按 0.3 秒）'
+      : '點擊待辦可編輯，按住可拖移至週曆跨日（停留 0.7 秒自動跳轉）';
   }
 }
 
@@ -4670,13 +4670,17 @@ function renderInboxV2(inboxTasks) {
   const undatedTasks = filtered.filter((t) => !t.dueDate);
 
   inboxList.replaceChildren();
-  const appendGroup = (headingText, list) => {
+  const appendGroup = (headingText, list, tooltipText = '') => {
     if (!list.length) return;
     const group = document.createElement('div');
     group.className = 'inbox-group';
     const h = document.createElement('h3');
     h.className = 'inbox-group-title';
     h.textContent = headingText;
+    if (tooltipText) {
+      h.dataset.tooltip = tooltipText;
+      h.dataset.tooltipAlign = 'left';
+    }
     const wrap = document.createElement('div');
     wrap.className = 'inbox-group-list';
     list.forEach((task) => {
@@ -4688,7 +4692,7 @@ function renderInboxV2(inboxTasks) {
     inboxList.append(group);
   };
 
-  appendGroup('截止日追蹤（截止前 1 天自動浮現今日頂部）', dueTasks);
+  appendGroup('截止日追蹤', dueTasks, '截止前 1 天或當天自動浮現於今日頂部');
   appendGroup(showPersonal ? '生活雜事與未排程待辦' : '未排程待辦', undatedTasks);
 }
 
@@ -4739,7 +4743,9 @@ function applyWeekStripCollapsed(collapsed) {
   if (btn) {
     btn.setAttribute('aria-expanded', String(!collapsed));
     btn.textContent = collapsed ? '▾' : '▴';
-    btn.title = collapsed ? '展開本週 7 天週曆' : '收合本週 7 天週曆';
+    const tip = collapsed ? '展開週曆' : '收合週曆';
+    btn.setAttribute('aria-label', tip);
+    btn.dataset.tooltip = tip;
   }
 }
 (() => {
@@ -4821,12 +4827,17 @@ function renderGoogleCalendarUi() {
   if (!gcalSyncBtn) return;
   const connected = Boolean(gcalIntegrationState?.connected);
   gcalSyncBtn.disabled = gcalBusy || !currentUser;
+  gcalSyncBtn.classList.toggle('is-spinning', gcalBusy);
   if (connected) {
-    gcalSyncBtn.textContent = gcalBusy ? '同步中…' : '⟳ 立即同步日曆';
+    const tip = gcalBusy ? '同步中…' : '立即同步日曆';
+    gcalSyncBtn.dataset.tooltip = tip;
+    gcalSyncBtn.setAttribute('aria-label', tip);
     gcalSyncBtn.classList.add('is-accent');
     if (gcalSettingsBtn) gcalSettingsBtn.hidden = false;
   } else {
-    gcalSyncBtn.textContent = gcalBusy ? '跳轉授權中…' : '連結 Google 日曆';
+    const tip = gcalBusy ? '跳轉授權中…' : '連結 Google 日曆';
+    gcalSyncBtn.dataset.tooltip = tip;
+    gcalSyncBtn.setAttribute('aria-label', tip);
     gcalSyncBtn.classList.remove('is-accent');
     if (gcalSettingsBtn) gcalSettingsBtn.hidden = true;
   }

@@ -139,11 +139,11 @@
               <h3 class="week-strip-title" id="week-strip-title">本週預排</h3>
             </div>
             <div class="week-strip-actions">
-              <button class="pill-btn" id="week-prev-btn" type="button" aria-label="上一週">‹ 上週</button>
+              <button class="pill-btn" id="week-prev-btn" type="button" aria-label="上一週" data-tooltip="上一週">‹</button>
               <button class="pill-btn is-accent" id="week-today-btn" type="button">今天</button>
-              <button class="pill-btn" id="week-next-btn" type="button" aria-label="下一週">下週 ›</button>
-              <button class="pill-btn is-add-event" id="week-add-event-btn" type="button">＋ 行程</button>
-              <button class="pill-btn" id="week-collapse-btn" type="button" aria-expanded="true" aria-controls="week-strip-days" title="收合或展開本週 7 天週曆">▴</button>
+              <button class="pill-btn" id="week-next-btn" type="button" aria-label="下一週" data-tooltip="下一週">›</button>
+              <button class="v2-icon-btn is-primary" id="week-add-event-btn" type="button" aria-label="新增行程" data-tooltip="新增行程">＋</button>
+              <button class="v2-icon-btn" id="week-collapse-btn" type="button" aria-expanded="true" aria-controls="week-strip-days" aria-label="收合週曆" data-tooltip="收合週曆">▴</button>
             </div>
           </div>
           <div class="week-strip-days" id="week-strip-days" role="listbox" aria-label="選擇本週日期"></div>
@@ -157,9 +157,9 @@
         </nav>
 
         <!-- Slim quick capture bar with 15.5px input -->
-        <form class="task-form today-quick-form quick-capture-v2" id="today-quick-form" aria-label="快速新增待辦">
+        <form class="task-form today-quick-form quick-capture-v2" id="today-quick-form" aria-label="快速新增待辦" data-tooltip="輸入後按 Enter 加入（快捷鍵 /）" data-tooltip-align="left">
           <label class="visually-hidden" for="today-quick-name">快速新增待辦</label>
-          <input id="today-quick-name" name="today-quick-name" type="text" maxlength="120" placeholder="新增待辦（按 Enter 加入今日）…" required>
+          <input id="today-quick-name" name="today-quick-name" type="text" maxlength="120" placeholder="新增待辦…" required>
           <label class="visually-hidden" for="today-quick-target">放入位置</label>
           <select id="today-quick-target" name="today-quick-target" aria-label="待辦放入位置">
             <option value="today" selected>放今日</option>
@@ -179,7 +179,7 @@
             <option value="medium">中重要</option>
             <option value="low">低重要</option>
           </select>
-          <button type="submit" class="task-add-button" aria-label="快速新增待辦">＋</button>
+          <button type="submit" class="task-add-button" aria-label="快速新增待辦" data-tooltip="新增待辦">＋</button>
         </form>
         <p class="form-feedback today-quick-feedback" id="today-quick-feedback" aria-live="polite"></p>
 
@@ -194,13 +194,13 @@
                 <p class="section-kicker" id="planner-timeline-kicker">TODAY TIMELINE</p>
                 <span class="kicker-date" id="today-timeline-date-chip"></span>
               </div>
-              <h3 id="today-timeline-title">今日時間線</h3>
-              <p class="today-timeline-description" id="today-timeline-description">點擊待辦可直接編輯，按住可拖移至週曆跨日；開啟右側開關可切換早／中／晚分區。</p>
+              <h3 id="today-timeline-title" data-tooltip="點擊待辦可編輯，按住可拖移至週曆跨日（停留 0.7 秒自動跳轉）" data-tooltip-align="left">今日時間線</h3>
+              <p class="today-timeline-description" id="today-timeline-description" hidden></p>
             </div>
             <div class="today-timeline-counts">
               <span class="count-pill" id="today-count">0 項待辦</span>
               <span class="count-pill" id="today-schedule-count">0 個行程</span>
-              <button class="pill-btn" id="toggle-bucket-mode" type="button" aria-pressed="false" title="切換單一區塊或早／中／晚三時段分區顯示">早中晚分區：關</button>
+              <button class="pill-btn" id="toggle-bucket-mode" type="button" aria-pressed="false" data-tooltip="切換單一區塊或早／中／晚三時段顯示">早中晚分區：關</button>
               <button class="small-button timeline-completed-toggle" id="toggle-completed-timeline" type="button" aria-pressed="true" hidden>隱藏已完成</button>
             </div>
           </div>
@@ -258,9 +258,9 @@
 
       <!-- ===================== INBOX / BACKLOG VIEW ===================== -->
       <section class="workspace-view" id="inbox-view" aria-labelledby="inbox-title" hidden>
-        <form class="task-form inbox-form quick-capture-v2" id="task-form" aria-label="新增未排程待辦">
+        <form class="task-form inbox-form quick-capture-v2" id="task-form" aria-label="新增未排程待辦" data-tooltip="新增未排程待辦至清單（按 Enter 送出）" data-tooltip-align="left">
           <label class="visually-hidden" for="task-name">任務名稱</label>
-          <input id="task-name" name="task-name" type="text" maxlength="120" placeholder="新增一項未排程待辦至清單…" required>
+          <input id="task-name" name="task-name" type="text" maxlength="120" placeholder="新增待辦…" required>
           <label class="visually-hidden" for="task-source-list">來源清單</label>
           <select id="task-source-list" name="task-source-list" aria-label="來源清單" hidden>
             <option value="Reminders" selected>來源：Reminders</option>
@@ -268,7 +268,7 @@
             <option value="工作">來源：工作</option>
           </select>
           <label class="visually-hidden" for="task-due-input">截止日</label>
-          <input id="task-due-input" name="task-due-input" type="date" aria-label="截止日（選填）" title="截止日（選填）">
+          <input id="task-due-input" name="task-due-input" type="date" aria-label="截止日（選填）" data-tooltip="截止日（選填）">
           <label class="visually-hidden" for="task-importance">重要度</label>
           <select id="task-importance" name="task-importance" aria-label="待辦重要度" hidden>
             <option value="none" selected>無</option>
@@ -276,7 +276,7 @@
             <option value="medium">中重要度</option>
             <option value="low">低重要度</option>
           </select>
-          <button type="submit" class="task-add-button" aria-label="新增至清單">＋</button>
+          <button type="submit" class="task-add-button" aria-label="新增至清單" data-tooltip="新增至清單">＋</button>
         </form>
         <p class="form-feedback" id="task-feedback" aria-live="polite"></p>
 
@@ -284,8 +284,8 @@
           <div class="section-heading page-heading">
             <div>
               <p class="section-kicker" id="inbox-kicker">TASK BACKLOG</p>
-              <h2 id="inbox-title">待辦清單池</h2>
-              <p class="section-description" id="inbox-description">先記下還沒排定執行日的任務與截止項目，之後一鍵排入今日或行事曆。</p>
+              <h2 id="inbox-title" data-tooltip="彙整截止任務與未排程待辦；可拖曳卡片至上方分類膠囊搬移清單" data-tooltip-align="left">待辦清單池</h2>
+              <p class="section-description" id="inbox-description" hidden></p>
             </div>
             <span class="count-pill" id="inbox-count">0 項未排程</span>
           </div>
@@ -319,12 +319,21 @@
               <button class="pill-btn" id="calendar-today" type="button">回到今天</button>
             </div>
             <div class="calendar-toolbar-actions">
-              <button class="pill-btn" id="calendar-sync-btn" type="button" title="連結 Google Calendar 並自動同步至 Apple Calendar">連結 Google 日曆</button>
-              <button class="pill-btn" id="calendar-sync-settings-btn" type="button" hidden title="管理排除的子日曆與同步狀態">⚙ 同步設定</button>
-              <button class="add-event-modal-trigger" id="open-add-event-modal" type="button">
-                <span aria-hidden="true">＋</span>
-                <span>新增行程</span>
+              <button class="v2-icon-btn" id="calendar-sync-btn" type="button" aria-label="連結 Google 日曆" data-tooltip="連結 Google 日曆">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M16.5 10a6.5 6.5 0 0 1-11.1 4.6"/>
+                  <path d="M3.5 10a6.5 6.5 0 0 1 11.1-4.6"/>
+                  <path d="M14.6 3.5v2.4h-2.4"/>
+                  <path d="M5.4 16.5v-2.4h2.4"/>
+                </svg>
               </button>
+              <button class="v2-icon-btn" id="calendar-sync-settings-btn" type="button" hidden aria-label="同步設定" data-tooltip="同步設定">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="10" cy="10" r="2.7"/>
+                  <path d="M10 2.8v1.7M10 15.5v1.7M4.9 4.9l1.2 1.2M13.9 13.9l1.2 1.2M2.8 10h1.7M15.5 10h1.7M4.9 15.1l1.2-1.2M13.9 6.1l1.2-1.2"/>
+                </svg>
+              </button>
+              <button class="v2-icon-btn is-primary" id="open-add-event-modal" type="button" aria-label="新增行程" data-tooltip="新增行程">＋</button>
             </div>
           </div>
 
@@ -344,13 +353,13 @@
         <section class="panel calendar-day-timeline-panel" aria-labelledby="selected-date-title">
           <div class="section-heading selected-day-heading">
             <div>
-              <p class="section-kicker">SELECTED DAY · PRE-PLANNING</p>
-              <h3 id="selected-date-title"></h3>
-              <p class="today-timeline-description">共用早／中／晚時間線：可直接拖曳預排待辦、編輯行程，或點右上角「＋ 新增行程」。</p>
+              <p class="section-kicker">SELECTED DAY</p>
+              <h3 id="selected-date-title" data-tooltip="點擊待辦可編輯，拖曳至上方月曆可跨日改排（停留 0.7 秒自動跳轉）" data-tooltip-align="left"></h3>
+              <p class="today-timeline-description" hidden></p>
             </div>
             <div class="today-timeline-counts">
               <span class="count-pill" id="schedule-count">0 個安排</span>
-              <button class="pill-btn is-add-event" id="selected-day-add-event-btn" type="button">＋ 新增行程</button>
+              <button class="v2-icon-btn is-primary" id="selected-day-add-event-btn" type="button" aria-label="新增行程" data-tooltip="新增行程">＋</button>
             </div>
           </div>
           <div class="day-buckets-timeline" id="calendar-day-timeline" aria-live="polite"></div>
