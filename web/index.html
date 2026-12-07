@@ -193,12 +193,13 @@
                 <p class="section-kicker" id="planner-timeline-kicker">TODAY TIMELINE</p>
                 <span class="kicker-date" id="today-timeline-date-chip"></span>
               </div>
-              <h3 id="today-timeline-title">今日早／中／晚時間線</h3>
-              <p class="today-timeline-description">按住整張待辦卡片即可拖進早／中／晚時段（手機長按 0.3 秒）；行程沿用行事曆時間。</p>
+              <h3 id="today-timeline-title">今日時間線</h3>
+              <p class="today-timeline-description" id="today-timeline-description">點擊待辦可直接編輯，按住可拖移至週曆跨日；開啟右側開關可切換早／中／晚分區。</p>
             </div>
             <div class="today-timeline-counts">
               <span class="count-pill" id="today-count">0 項待辦</span>
               <span class="count-pill" id="today-schedule-count">0 個行程</span>
+              <button class="pill-btn" id="toggle-bucket-mode" type="button" aria-pressed="false" title="切換單一區塊或早／中／晚三時段分區顯示">早中晚分區：關</button>
               <button class="small-button timeline-completed-toggle" id="toggle-completed-timeline" type="button" aria-pressed="true" hidden>隱藏已完成</button>
             </div>
           </div>

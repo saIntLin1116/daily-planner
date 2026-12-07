@@ -1638,9 +1638,10 @@ function renderTodayTimeline() {
     dateChip.textContent = `${dateKey.slice(5).replace('-', '/')} ${weekday}`;
   }
   if (plannerTimelineTitle) {
+    const modeSuffix = todayBucketModeEnabled ? '早／中／晚時間線' : '時間線';
     plannerTimelineTitle.textContent = dateKey === taipeiDateKey()
-      ? '今日早／中／晚時間線'
-      : `${formatDateKey(dateKey, { month: 'numeric', day: 'numeric', weekday: 'short' })} · 早／中／晚時間線`;
+      ? `今日${modeSuffix}`
+      : `${formatDateKey(dateKey, { month: 'numeric', day: 'numeric', weekday: 'short' })} · ${modeSuffix}`;
   }
 
   updateCount(todayCount, todayTasks.length, '項待辦');
@@ -1653,6 +1654,7 @@ function renderTodayTimeline() {
     eventsList: todayEvents,
     readOnly,
     showNowLine: dateKey === taipeiDateKey(),
+    grouped: todayBucketModeEnabled,
   });
 }
 
@@ -4298,12 +4300,116 @@ function buildGlowingNowIndicator(nextItemMinutes) {
   return wrap;
 }
 
-function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsList = [], readOnly = false, showNowLine = false } = {}) {
+const TODAY_BUCKET_MODE_KEY = 'dailyPlannerTodayBucketMode';
+let todayBucketModeEnabled = (() => {
+  try {
+    return window.localStorage.getItem(TODAY_BUCKET_MODE_KEY) === '1';
+  } catch {
+    return false;
+  }
+})();
+
+function syncTodayBucketModeUi() {
+  const toggleBtn = document.querySelector('#toggle-bucket-mode');
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-pressed', String(todayBucketModeEnabled));
+    toggleBtn.classList.toggle('is-accent', todayBucketModeEnabled);
+    toggleBtn.textContent = todayBucketModeEnabled ? '早中晚分區：開' : '早中晚分區：關';
+  }
+  const quickBucketSelect = document.querySelector('#today-quick-bucket');
+  if (quickBucketSelect) {
+    quickBucketSelect.hidden = !todayBucketModeEnabled;
+    if (!todayBucketModeEnabled) quickBucketSelect.value = 'unassigned';
+  }
+  const descEl = document.querySelector('#today-timeline-description');
+  if (descEl) {
+    descEl.textContent = todayBucketModeEnabled
+      ? '按住整張待辦卡片即可拖進早／中／晚時段或跨日（手機長按 0.3 秒）；行程沿用行事曆時間。'
+      : '點擊待辦可直接編輯，按住可拖移至週曆跨日；點右側「早中晚分區」可切換三時段檢視。';
+  }
+}
+
+document.querySelector('#toggle-bucket-mode')?.addEventListener('click', () => {
+  todayBucketModeEnabled = !todayBucketModeEnabled;
+  try {
+    window.localStorage.setItem(TODAY_BUCKET_MODE_KEY, todayBucketModeEnabled ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+  syncTodayBucketModeUi();
+  renderTodayTimeline();
+});
+syncTodayBucketModeUi();
+
+function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsList = [], readOnly = false, showNowLine = false, grouped = true } = {}) {
   if (!container) return;
   container.replaceChildren();
   const showSource = hasPersonalReminderSources();
   const activePeriod = showNowLine ? currentPeriodBucketId() : null;
   const nowMinutes = currentTaipeiMinutes();
+
+  if (!grouped) {
+    const section = document.createElement('section');
+    section.className = `timeline-bucket is-unified-day${showNowLine ? ' is-active-period' : ''}`;
+    section.dataset.bucket = 'unassigned';
+
+    const itemsWrap = document.createElement('div');
+    itemsWrap.className = 'bucket-items';
+
+    const merged = [
+      ...eventsList.map((ev) => ({ kind: 'event', mins: eventStartMinutes(ev) ?? -1, item: ev })),
+      ...tasksList.map((tk) => ({ kind: 'task', mins: timeStringToMinutes(tk.reminderTime), item: tk })),
+    ];
+    merged.sort((a, b) => {
+      const ma = a.mins === null ? 9999 : a.mins;
+      const mb = b.mins === null ? 9999 : b.mins;
+      if (ma !== mb) return ma - mb;
+      if (a.kind !== b.kind) return a.kind === 'event' ? -1 : 1;
+      if (a.kind === 'task') {
+        const oa = Number.isFinite(a.item.timelineOrder) ? a.item.timelineOrder : (a.item.todayOrder ?? 9999);
+        const ob = Number.isFinite(b.item.timelineOrder) ? b.item.timelineOrder : (b.item.todayOrder ?? 9999);
+        return oa - ob || getCreatedTime(a.item) - getCreatedTime(b.item);
+      }
+      return 0;
+    });
+
+    let nowInserted = false;
+    const findNextFutureMins = (startIdx) => {
+      for (let i = startIdx; i < merged.length; i += 1) {
+        if (merged[i].mins !== null && merged[i].mins > nowMinutes) return merged[i].mins;
+      }
+      return null;
+    };
+
+    merged.forEach((entry, idx) => {
+      if (showNowLine && !nowInserted && (entry.mins === null || entry.mins > nowMinutes)) {
+        itemsWrap.append(buildGlowingNowIndicator(findNextFutureMins(idx)));
+        nowInserted = true;
+      }
+      if (entry.kind === 'event') {
+        itemsWrap.append(buildV2EventCard(entry.item, { readOnly }));
+      } else {
+        const card = buildV2TaskCard(entry.item, { readOnly, dateKey, showSource });
+        if (!readOnly) attachMobileLongPressDrag(card, entry.item.id, dateKey, container);
+        itemsWrap.append(card);
+      }
+    });
+
+    if (showNowLine && !nowInserted) {
+      itemsWrap.append(buildGlowingNowIndicator(null));
+    }
+
+    if (merged.length === 0 && !showNowLine) {
+      const emptyHint = document.createElement('p');
+      emptyHint.className = 'bucket-empty-hint';
+      emptyHint.textContent = '這一天尚無行程或待辦。';
+      itemsWrap.append(emptyHint);
+    }
+
+    section.append(itemsWrap);
+    container.append(section);
+    return;
+  }
 
   const bucketsMap = {
     unassigned: { events: [], tasks: [] },
