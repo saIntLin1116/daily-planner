@@ -4731,6 +4731,37 @@ document.querySelector('#week-today-btn')?.addEventListener('click', () => {
   renderWeekStrip();
 });
 
+const WEEK_STRIP_COLLAPSED_KEY = 'dailyPlannerWeekStripCollapsed';
+function applyWeekStripCollapsed(collapsed) {
+  const panel = document.querySelector('#compact-week-strip');
+  const btn = document.querySelector('#week-collapse-btn');
+  if (panel) panel.classList.toggle('is-collapsed', collapsed);
+  if (btn) {
+    btn.setAttribute('aria-expanded', String(!collapsed));
+    btn.textContent = collapsed ? '▾' : '▴';
+    btn.title = collapsed ? '展開本週 7 天週曆' : '收合本週 7 天週曆';
+  }
+}
+(() => {
+  let collapsed = false;
+  try {
+    collapsed = window.localStorage.getItem(WEEK_STRIP_COLLAPSED_KEY) === '1';
+  } catch {
+    collapsed = false;
+  }
+  applyWeekStripCollapsed(collapsed);
+})();
+document.querySelector('#week-collapse-btn')?.addEventListener('click', () => {
+  const panel = document.querySelector('#compact-week-strip');
+  const nextCollapsed = !panel?.classList.contains('is-collapsed');
+  applyWeekStripCollapsed(nextCollapsed);
+  try {
+    window.localStorage.setItem(WEEK_STRIP_COLLAPSED_KEY, nextCollapsed ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+});
+
 document.querySelector('#delete-edit-task')?.addEventListener('click', async () => {
   if (!currentUser || !editingTaskId) return;
   const task = tasks.find((t) => t.id === editingTaskId);

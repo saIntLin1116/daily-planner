@@ -2349,3 +2349,15 @@ body.ui-v2 .source-filter-pill.is-drop-target {
   transform: scale(1.04);
   box-shadow: 0 0 12px rgba(196, 151, 156, 0.35);
 }
+
+/* Collapsible 7-day week strip */
+body.ui-v2 .week-strip-panel.is-collapsed {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+body.ui-v2 .week-strip-panel.is-collapsed .week-strip-toolbar {
+  margin-bottom: 0;
+}
+body.ui-v2 .week-strip-panel.is-collapsed .week-strip-days {
+  display: none;
+}
