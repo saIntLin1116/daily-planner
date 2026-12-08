@@ -3845,88 +3845,157 @@ function formatDurationMinutes(mins) {
   return `${mins}m`;
 }
 
-// --- 1. Compact Monthly Calendar ---
+// --- 1. Mino-Style Week / Month Preview Calendar ---
+const WEEK_CALENDAR_MODE_KEY = 'dailyPlannerWeekCalendarMode';
+let weekCalendarMode = '7d';
+try {
+  const savedMode = window.localStorage.getItem(WEEK_CALENDAR_MODE_KEY);
+  if (['7d', '30d', 'off'].includes(savedMode)) weekCalendarMode = savedMode;
+} catch { /* ignore storage errors */ }
+
 function renderWeekStrip() {
   const container = document.querySelector('#week-strip-days');
   const titleEl = document.querySelector('#week-strip-title');
-  if (!container) return;
+  const panel = document.querySelector('#compact-week-strip');
+  const calendarBody = document.querySelector('#week-calendar-body');
+  if (!container || !panel) return;
+
+  panel.classList.toggle('is-collapsed', weekCalendarMode === 'off');
+  panel.classList.toggle('is-month-mode', weekCalendarMode === '30d');
+  panel.classList.toggle('is-week-mode', weekCalendarMode === '7d');
+  if (calendarBody) calendarBody.hidden = weekCalendarMode === 'off';
+  document.querySelectorAll('[data-week-mode]').forEach((button) => {
+    const active = button.dataset.weekMode === weekCalendarMode;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  const prevButton = document.querySelector('#week-prev-btn');
+  const nextButton = document.querySelector('#week-next-btn');
+  const navUnit = weekCalendarMode === '30d' ? '月' : '週';
+  prevButton?.setAttribute('aria-label', `前一${navUnit}`);
+  nextButton?.setAttribute('aria-label', `下一${navUnit}`);
+  if (prevButton) prevButton.dataset.tooltip = `前一${navUnit}`;
+  if (nextButton) nextButton.dataset.tooltip = `下一${navUnit}`;
 
   const todayKey = taipeiDateKey();
   const year = compactMonthCursor.getUTCFullYear();
   const month = compactMonthCursor.getUTCMonth();
   const monthDate = new Date(Date.UTC(year, month, 1, 12));
-  const startDate = new Date(Date.UTC(year, month, 1 - monthDate.getUTCDay(), 12));
-  if (titleEl) titleEl.textContent = new Intl.DateTimeFormat('zh-TW', {
-    timeZone: 'UTC', year: 'numeric', month: 'long',
-  }).format(monthDate);
+  let firstDate;
+  let cellCount;
+  if (weekCalendarMode === '30d') {
+    firstDate = new Date(Date.UTC(year, month, 1 - monthDate.getUTCDay(), 12));
+    cellCount = 42;
+    if (titleEl) titleEl.textContent = new Intl.DateTimeFormat('zh-TW', {
+      timeZone: 'UTC', year: 'numeric', month: 'long',
+    }).format(monthDate);
+  } else {
+    const weekStart = new Date(compactMonthCursor.getTime());
+    weekStart.setUTCDate(weekStart.getUTCDate() - weekStart.getUTCDay());
+    firstDate = weekStart;
+    cellCount = 7;
+    const weekEnd = new Date(weekStart.getTime() + 6 * 86_400_000);
+    const startLabel = new Intl.DateTimeFormat('zh-TW', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(weekStart);
+    const endLabel = new Intl.DateTimeFormat('zh-TW', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(weekEnd);
+    if (titleEl) titleEl.textContent = `${startLabel} – ${endLabel}`;
+  }
 
+  container.classList.toggle('is-month-mode', weekCalendarMode === '30d');
+  container.classList.toggle('is-week-mode', weekCalendarMode === '7d');
   container.replaceChildren();
-  for (let i = 0; i < 42; i += 1) {
-    const d = new Date(startDate.getTime() + i * 86_400_000);
-    const dateKey = makeDateKey(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-    const hasEvent = eventsForDate(dateKey).length > 0;
-    const hasDo = tasks.some((t) => t.status !== 'done' && t.plannedDate === dateKey);
-    const hasDue = tasks.some((t) => t.status !== 'done' && t.dueDate === dateKey);
+  if (weekCalendarMode === 'off') return;
 
+  const weekdays = new Intl.DateTimeFormat('zh-TW', { timeZone: 'UTC', weekday: 'short' });
+  for (let i = 0; i < cellCount; i += 1) {
+    const d = new Date(firstDate.getTime() + i * 86_400_000);
+    const dateKey = makeDateKey(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+    const dayEvents = eventsForDate(dateKey);
+    const doTasks = tasks.filter((task) => task.status !== 'done' && task.plannedDate === dateKey);
+    const allDueTasks = tasks.filter((task) => task.status !== 'done' && task.dueDate === dateKey);
+    const dueTasks = allDueTasks.filter((task) => task.plannedDate !== dateKey);
+    const entries = [
+      ...dayEvents.map((event) => ({
+        kind: 'event',
+        minutes: event.allDay ? -1 : (eventStartMinutes(event) ?? 9999),
+        time: event.allDay ? '全天' : (event.startTime || event.time || ''),
+        label: event.name || '未命名行程',
+      })),
+      ...doTasks.map((task) => ({ kind: 'do', minutes: timeStringToMinutes(task.reminderTime) ?? 9998, time: task.reminderTime || '', label: task.name })),
+      ...dueTasks.map((task) => ({ kind: 'due', minutes: 9999, time: '截止', label: task.name })),
+    ].sort((a, b) => a.minutes - b.minutes || a.label.localeCompare(b.label, 'zh-Hant'));
+
+    const hasEvent = dayEvents.length > 0;
+    const hasDo = doTasks.length > 0;
+    const hasDue = allDueTasks.length > 0;
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'week-day-cell';
+    btn.className = 'week-day-cell cal-cell';
     btn.dataset.date = dateKey;
     btn.setAttribute('role', 'option');
     btn.setAttribute('aria-selected', String(dateKey === selectedPlannerDateKey));
-    btn.setAttribute('aria-label', `${formatDateKey(dateKey, { year: 'numeric', month: 'long', day: 'numeric' })}，${hasEvent ? '有行程' : '沒有行程'}${hasDo ? '，有待辦' : ''}${hasDue ? '，有截止項目' : ''}`);
-    if (d.getUTCMonth() !== month) btn.classList.add('is-outside-month');
+    btn.setAttribute('aria-label', `${formatDateKey(dateKey, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })}，${entries.length} 項預覽`);
+    if (weekCalendarMode === '30d' && d.getUTCMonth() !== month) btn.classList.add('is-outside-month');
     if (dateKey === selectedPlannerDateKey) btn.classList.add('is-selected');
     if (dateKey === todayKey) btn.classList.add('is-today');
 
-    const wd = document.createElement('span');
-    wd.className = 'week-day-weekday';
-    wd.textContent = d.getUTCMonth() === month && d.getUTCDate() === 1 ? `${d.getUTCMonth() + 1}月` : '';
+    const top = document.createElement('span');
+    top.className = 'cal-cell-top';
+    const weekday = document.createElement('span');
+    weekday.className = 'week-day-weekday';
+    weekday.textContent = weekCalendarMode === '30d' ? '' : weekdays.format(d);
     const num = document.createElement('span');
-    num.className = 'week-day-num';
+    num.className = 'cal-cell-num week-day-num';
     num.textContent = String(d.getUTCDate());
-    const dots = document.createElement('span');
-    dots.className = 'week-day-dots';
-    if (hasEvent) {
-      const dot = document.createElement('span');
-      dot.className = 'week-dot is-event';
-      dots.append(dot);
-    }
-    if (hasDo) {
-      const dot = document.createElement('span');
-      dot.className = 'week-dot is-do';
-      dots.append(dot);
-    }
-    if (hasDue) {
-      const dot = document.createElement('span');
-      dot.className = 'week-dot is-due';
-      dots.append(dot);
-    }
-    btn.append(wd, num, dots);
-    btn.addEventListener('click', () => {
-      void selectPlannerDate(dateKey);
+    top.append(weekday, num);
+
+    const chips = document.createElement('span');
+    chips.className = 'cal-cell-tags';
+    const maxChips = weekCalendarMode === '7d' ? 3 : 2;
+    entries.slice(0, maxChips).forEach((entry) => {
+      const chip = document.createElement('span');
+      const label = `${entry.time ? `${entry.time} ` : ''}${entry.label}`;
+      chip.className = `cal-mini-chip is-${entry.kind}`;
+      chip.textContent = label;
+      chip.title = label;
+      chip.dataset.tooltip = label;
+      chips.append(chip);
     });
-    btn.addEventListener('dragover', (e) => {
+    if (entries.length > maxChips) {
+      const more = document.createElement('span');
+      more.className = 'cal-mini-more';
+      more.textContent = `+${entries.length - maxChips} 項`;
+      chips.append(more);
+    }
+
+    const dots = document.createElement('span');
+    dots.className = 'cal-dots week-day-dots';
+    if (hasEvent) dots.append(Object.assign(document.createElement('i'), { className: 'week-dot cal-dot is-event' }));
+    if (hasDo) dots.append(Object.assign(document.createElement('i'), { className: 'week-dot cal-dot is-do' }));
+    if (hasDue) dots.append(Object.assign(document.createElement('i'), { className: 'week-dot cal-dot is-due' }));
+    btn.append(top, chips, dots);
+    btn.addEventListener('click', () => { void selectPlannerDate(dateKey); });
+    btn.addEventListener('dragover', (event) => {
       if (!draggedTaskIdV2) return;
-      e.preventDefault();
-      btn.classList.add('is-drop-target');
+      event.preventDefault();
+      btn.classList.add('is-drop-target', 'is-dwell-hover');
+      setV2DragBanner(true, `拖曳中：${getV2DraggedTaskName()} → 停留 0.7s 切換日期，放開排入 ${dateKey}`);
       scheduleSpringLoad(btn, dateKey, 'today');
     });
-    btn.addEventListener('dragleave', () => {
-      btn.classList.remove('is-drop-target');
+    btn.addEventListener('dragleave', (event) => {
+      if (btn.contains(event.relatedTarget)) return;
+      btn.classList.remove('is-drop-target', 'is-dwell-hover');
       if (springLoadTargetDate === dateKey) clearSpringLoad();
     });
-    btn.addEventListener('drop', (e) => {
-      e.preventDefault();
-      btn.classList.remove('is-drop-target');
+    btn.addEventListener('drop', (event) => {
+      event.preventDefault();
+      btn.classList.remove('is-drop-target', 'is-dwell-hover');
       clearSpringLoad();
-      const taskId = draggedTaskIdV2 || e.dataTransfer?.getData('text/plain');
+      const taskId = draggedTaskIdV2 || event.dataTransfer?.getData('text/plain');
       if (taskId) void moveTaskToDateKeepBucket(taskId, dateKey);
     });
     container.append(btn);
   }
 }
-
 // --- 2. Auto-Surfaced D-1 / D-0 Due Date Alert Strip ---
 function renderDueAlertStrip() {
   const strip = document.querySelector('#due-alert-strip');
@@ -3992,9 +4061,42 @@ function renderDueAlertStrip() {
 // --- 3. Shared Bucketed Day Timeline (Today + Calendar Pre-Planning) ---
 let draggedTaskIdV2 = null;
 let draggedDateKeyV2 = null;
+let draggedTaskNameV2 = '';
 let lastV2DragEndMs = 0;
 let springLoadTimer = null;
 let springLoadTargetDate = null;
+
+function getV2DraggedTaskName() {
+  return draggedTaskNameV2 || tasks.find((task) => task.id === draggedTaskIdV2)?.name || '待辦項目';
+}
+
+function setV2DragBanner(active, message = '') {
+  const banner = document.querySelector('#v2-drag-banner');
+  const text = document.querySelector('#v2-drag-banner-text');
+  if (!banner || !text) return;
+  banner.hidden = !active;
+  text.textContent = message;
+}
+
+document.addEventListener('dragstart', (event) => {
+  const source = event.target?.closest?.('.v2-task-card[data-id]');
+  if (!source) return;
+  draggedTaskNameV2 = source.dataset.dragLabel || tasks.find((task) => task.id === source.dataset.id)?.name || '待辦項目';
+  setV2DragBanner(true, `拖曳中：${draggedTaskNameV2} → 放入日期、時間線或分類`);
+});
+
+document.addEventListener('dragover', (event) => {
+  if (!draggedTaskIdV2) return;
+  const target = event.target?.closest?.('.v2-timeline-slot, .timeline-bucket, .v2-task-card[data-id], .v2-event-card, .now-indicator-v2, .wb-category-block, .wb-new-cat-dropzone');
+  if (!target) return;
+  let hint = '放開以完成拖曳';
+  if (target.matches('.v2-timeline-slot, .timeline-bucket, .v2-task-card, .v2-event-card, .now-indicator-v2')) hint = '放開以插入時間線位置';
+  else if (target.matches('.wb-category-block')) hint = '放開以加入這個分類';
+  else if (target.matches('.wb-new-cat-dropzone')) hint = '停留 0.6s 或放開以建立新分類';
+  setV2DragBanner(true, `拖曳中：${getV2DraggedTaskName()} → ${hint}`);
+});
+
+document.addEventListener('dragend', () => setV2DragBanner(false));
 
 function clearSpringLoad() {
   if (springLoadTimer) {
@@ -4002,7 +4104,7 @@ function clearSpringLoad() {
     springLoadTimer = null;
   }
   springLoadTargetDate = null;
-  document.querySelectorAll('.is-spring-loading').forEach((el) => el.classList.remove('is-spring-loading'));
+  document.querySelectorAll('.is-spring-loading, .is-dwell-hover').forEach((el) => el.classList.remove('is-spring-loading', 'is-dwell-hover'));
 }
 
 function scheduleSpringLoad(el, dateKey, mode) {
@@ -4015,7 +4117,8 @@ function scheduleSpringLoad(el, dateKey, mode) {
   if (springLoadTargetDate === dateKey) return;
   clearSpringLoad();
   springLoadTargetDate = dateKey;
-  el.classList.add('is-spring-loading');
+  el.classList.add('is-spring-loading', 'is-dwell-hover');
+  setV2DragBanner(true, `拖曳中：${getV2DraggedTaskName()} → 停留 0.7s 切換日期`);
   springLoadTimer = window.setTimeout(() => {
     const switchedDate = dateKey;
     clearSpringLoad();
@@ -4025,6 +4128,7 @@ function scheduleSpringLoad(el, dateKey, mode) {
       void selectPlannerDate(switchedDate);
       renderWeekStrip();
     }
+    setV2DragBanner(true, `拖曳中：${getV2DraggedTaskName()} → 已切換至 ${switchedDate}，可放入時間線排序`);
   }, 700);
 }
 
@@ -4042,7 +4146,9 @@ function resetV2DragState() {
   categoryDropTaskId = null;
   draggedTaskIdV2 = null;
   draggedDateKeyV2 = null;
+  draggedTaskNameV2 = '';
   lastV2DragEndMs = Date.now();
+  setV2DragBanner(false);
   document.querySelectorAll('.timeline-bucket.is-drop-target, .week-day-cell.is-drop-target, .calendar-day.is-drop-target, .source-filter-pill.is-drop-target').forEach((el) => {
     el.classList.remove('is-drop-target');
   });
@@ -4205,6 +4311,8 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
     if (isLongDragging) {
       isLongDragging = false;
       draggedTaskIdV2 = null;
+      draggedTaskNameV2 = '';
+      setV2DragBanner(false);
       card.classList.remove('is-dragging');
       card.style.touchAction = 'pan-y';
       if (hoveredBucketEl) hoveredBucketEl.classList.remove('is-drop-target');
@@ -4225,8 +4333,10 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
     pressTimer = window.setTimeout(() => {
       isLongDragging = true;
       draggedTaskIdV2 = taskId;
+      draggedTaskNameV2 = tasks.find((task) => task.id === taskId)?.name || '待辦項目';
       card.classList.add('is-dragging');
       card.style.touchAction = 'none';
+      setV2DragBanner(true, `拖曳中：${getV2DraggedTaskName()} → 拖至日期、時間線或分類`);
       try { card.setPointerCapture(e.pointerId); } catch {}
       if (navigator.vibrate) navigator.vibrate(15);
     }, 300);
@@ -4266,6 +4376,7 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
           position: pos,
           dateKey: targetTimeline?.dataset.date || selectedPlannerDateKey,
         };
+        setV2DragBanner(true, `拖曳中：${getV2DraggedTaskName()} → 放開以插入待辦位置`);
         if (hoveredBucketEl) {
           hoveredBucketEl.classList.remove('is-drop-target');
           hoveredBucketEl = null;
@@ -4298,6 +4409,7 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
           position: pos === 'before' ? 'end' : 'start',
           dateKey: targetTimeline?.dataset.date || selectedPlannerDateKey,
         };
+        setV2DragBanner(true, `拖曳中：${getV2DraggedTaskName()} → 放開以插入行程前後`);
         if (hoveredBucketEl) {
           hoveredBucketEl.classList.remove('is-drop-target');
           hoveredBucketEl = null;
@@ -4328,10 +4440,13 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
         clearSpringLoad();
       } else if (dropEl.matches('.week-day-cell')) {
         scheduleSpringLoad(dropEl, dropEl.dataset.date, 'today');
+        setV2DragBanner(true, `拖曳中：${getV2DraggedTaskName()} → 停留 0.7s 切換日期或放開排入`);
       } else if (dropEl.matches('.calendar-day')) {
         scheduleSpringLoad(dropEl, dropEl.dataset.date, 'calendar');
+        setV2DragBanner(true, `拖曳中：${getV2DraggedTaskName()} → 停留 0.7s 切換日期或放開排入`);
       } else if (dropEl.matches('.wb-new-cat-dropzone')) {
         clearSpringLoad();
+        setV2DragBanner(true, `拖曳中：${getV2DraggedTaskName()} → 停留 0.6s 建立新分類`);
         if (categoryDropTaskId !== taskId) {
           window.clearTimeout(categoryDropTimer);
           categoryDropTaskId = taskId;
@@ -4341,6 +4456,8 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
         clearSpringLoad();
         window.clearTimeout(categoryDropTimer);
         categoryDropTaskId = null;
+        if (dropEl.matches('.wb-category-block')) setV2DragBanner(true, `拖曳中：${getV2DraggedTaskName()} → 放開以加入分類`);
+        else setV2DragBanner(true, `拖曳中：${getV2DraggedTaskName()} → 放開以排入時間線`);
       }
     } else {
       hoveredBucketEl = null;
@@ -4402,6 +4519,7 @@ function buildV2TaskCard(task, {
   const card = document.createElement('article');
   card.className = 'v2-task-card';
   card.dataset.id = task.id;
+  card.dataset.dragLabel = task.name || '待辦項目';
 
   const isDone = task.status === 'done';
   const isDraggableCard = !readOnly && (Boolean(dateKey) || Boolean(showPlanToday) || Boolean(draggable));
@@ -5427,10 +5545,69 @@ function renderMiscWorkbench() {
   });
   list.replaceChildren();
   filtered.forEach((task) => {
-    const card = buildV2TaskCard(task, {
-      draggable: true, showSource: true, showPlannedDate: true, showLinkedCategory: true,
+    const card = document.createElement('article');
+    card.className = `v2-task-card wb-misc-card wb-misc-item${task.status === 'done' ? ' is-done' : ''}`;
+    card.dataset.id = task.id;
+    card.dataset.dragLabel = task.name || '待辦項目';
+    card.draggable = true;
+    card.title = '點擊編輯，拖曳可安排日期或加入分類';
+    card.addEventListener('dragstart', (event) => {
+      if (event.target.closest('button, input, a')) { event.preventDefault(); return; }
+      draggedTaskIdV2 = task.id;
+      draggedDateKeyV2 = task.plannedDate || null;
+      draggedTaskNameV2 = task.name || '待辦項目';
+      card.classList.add('is-dragging');
+      event.dataTransfer?.setData('text/plain', task.id);
     });
-    card.classList.add('wb-misc-card');
+    card.addEventListener('dragend', () => {
+      card.classList.remove('is-dragging');
+      resetV2DragState();
+    });
+    card.addEventListener('click', (event) => {
+      if (event.target.closest('button, input, a') || Date.now() - lastV2DragEndMs < 250) return;
+      openTaskEditor(task);
+    });
+
+    const check = document.createElement('button');
+    check.type = 'button';
+    check.className = `v2-task-check${task.status === 'done' ? ' is-done' : ''}`;
+    check.textContent = task.status === 'done' ? '✓' : '';
+    check.setAttribute('aria-label', task.status === 'done' ? `復原「${task.name}」` : `完成「${task.name}」`);
+    check.addEventListener('click', async () => {
+      if (task.status === 'done') await undoTaskCompletion(task);
+      else await saveTaskStatus(task, 'done', task.plannedDate ? 'today' : 'inbox');
+    });
+
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'wb-misc-title-wrapper';
+    const title = document.createElement('span');
+    title.className = `wb-misc-title${task.status === 'done' ? ' is-done' : ''}`;
+    title.textContent = task.name || '未命名待辦';
+    const sourceName = task.externalListName || 'Daily';
+    const dateKey = task.plannedDate || task.dueDate;
+    const tooltipParts = [task.name || '未命名待辦', `來源：${sourceName}`];
+    if (task.dueDate) tooltipParts.push(`截止：${task.dueDate}`);
+    if (task.plannedDate) tooltipParts.push(`排程：${task.plannedDate}`);
+    const tooltip = tooltipParts.join(' · ');
+    titleWrap.title = tooltip;
+    title.title = tooltip;
+    titleWrap.append(title);
+
+    const badges = document.createElement('span');
+    badges.className = 'wb-misc-badges';
+    if (dateKey) {
+      const dateBadge = document.createElement('span');
+      dateBadge.className = `wb-misc-date${task.plannedDate ? '' : ' is-due'}`;
+      dateBadge.textContent = dateKey.slice(5).replace('-', '/');
+      dateBadge.title = task.plannedDate ? `排程日期：${dateKey}` : `截止日期：${dateKey}`;
+      badges.append(dateBadge);
+    }
+    const sourceDot = document.createElement('span');
+    sourceDot.className = `wb-misc-source-dot ${sourceBadgeClass(sourceName)}`;
+    sourceDot.setAttribute('aria-label', `來源：${sourceName}`);
+    sourceDot.title = `來源：${sourceName}`;
+    badges.append(sourceDot);
+    card.append(check, titleWrap, badges);
     attachMobileLongPressDrag(card, task.id, null, list);
     list.append(card);
   });
@@ -5463,6 +5640,27 @@ document.querySelector('#wb-cats-toggle')?.addEventListener('click', () => {
   try { collapsed = window.localStorage.getItem('dailyPlannerCategoriesCollapsed') === '1'; } catch { collapsed = false; }
   applyPlannerCategoriesCollapsed(collapsed);
 })();
+
+function applyWorkbenchSidebarCollapsed(collapsed) {
+  const stack = document.querySelector('#wb-left-stack');
+  const button = document.querySelector('#wb-left-stack-toggle');
+  stack?.classList.toggle('is-collapsed', collapsed);
+  if (button) {
+    button.textContent = collapsed ? '展開側欄' : '隱藏側欄';
+    button.setAttribute('aria-expanded', String(!collapsed));
+    button.title = collapsed ? '展開分類與雜事' : '收合分類與雜事，展開時間線';
+  }
+}
+(() => {
+  let collapsed = false;
+  try { collapsed = window.localStorage.getItem('dailyPlannerSidebarCollapsed') === '1'; } catch { collapsed = false; }
+  applyWorkbenchSidebarCollapsed(collapsed);
+})();
+document.querySelector('#wb-left-stack-toggle')?.addEventListener('click', () => {
+  const next = !document.querySelector('#wb-left-stack')?.classList.contains('is-collapsed');
+  applyWorkbenchSidebarCollapsed(next);
+  try { window.localStorage.setItem('dailyPlannerSidebarCollapsed', next ? '1' : '0'); } catch { /* ignore storage errors */ }
+});
 
 document.querySelectorAll('[data-category-color]').forEach((button) => {
   button.addEventListener('click', () => {
@@ -5519,6 +5717,7 @@ function closeFloatingDrawer(name) {
   const button = document.querySelector(name === 'wb' ? '#wb-float-toggle-btn' : '#gemini-float-toggle-btn');
   if (drawer) drawer.hidden = true;
   button?.setAttribute('aria-expanded', 'false');
+  button?.classList.remove('is-open');
 }
 
 function openFloatingDrawer(name) {
@@ -5529,6 +5728,7 @@ function openFloatingDrawer(name) {
   closeFloatingDrawer(other);
   if (drawer) drawer.hidden = false;
   button?.setAttribute('aria-expanded', 'true');
+  button?.classList.add('is-open');
   if (name === 'wb') {
     void loadWhiteboard();
     if (whiteboardMode === 'draw') requestAnimationFrame(resizeWhiteboardCanvas);
@@ -5618,7 +5818,7 @@ async function loadWhiteboard() {
     whiteboardLoadedUid = uid;
     setWhiteboardMode(whiteboardMode);
     redrawWhiteboard();
-    document.querySelector('#wb-save-status').textContent = '';
+    document.querySelector('#wb-save-status').textContent = '已同步';
   } catch (error) {
     document.querySelector('#wb-save-status').textContent = '無法載入筆記，請稍後重試。';
     console.error('載入白板筆記失敗：', error.code || error.message);
@@ -5639,7 +5839,7 @@ async function saveWhiteboard() {
   };
   try {
     await setDoc(doc(db, 'users', uid, 'notes', 'mainWhiteboard'), data, { merge: true });
-    if (currentUser?.uid === uid) document.querySelector('#wb-save-status').textContent = '已儲存';
+    if (currentUser?.uid === uid) document.querySelector('#wb-save-status').textContent = '已同步';
   } catch (error) {
     document.querySelector('#wb-save-status').textContent = '儲存失敗，請確認連線。';
     console.error('儲存白板筆記失敗：', error.code || error.message);
@@ -5980,11 +6180,15 @@ document.querySelector('#close-xp-history-dialog')?.addEventListener('click', ()
 xpHistoryDialog?.addEventListener('click', (e) => { if (e.target === xpHistoryDialog) xpHistoryDialog.close(); });
 
 document.querySelector('#week-prev-btn')?.addEventListener('click', () => {
-  compactMonthCursor = new Date(Date.UTC(compactMonthCursor.getUTCFullYear(), compactMonthCursor.getUTCMonth() - 1, 1, 12));
+  compactMonthCursor = weekCalendarMode === '30d'
+    ? new Date(Date.UTC(compactMonthCursor.getUTCFullYear(), compactMonthCursor.getUTCMonth() - 1, 1, 12))
+    : parseDateKey(addDaysToDateKey(makeDateKey(compactMonthCursor.getUTCFullYear(), compactMonthCursor.getUTCMonth(), compactMonthCursor.getUTCDate()), -7));
   renderWeekStrip();
 });
 document.querySelector('#week-next-btn')?.addEventListener('click', () => {
-  compactMonthCursor = new Date(Date.UTC(compactMonthCursor.getUTCFullYear(), compactMonthCursor.getUTCMonth() + 1, 1, 12));
+  compactMonthCursor = weekCalendarMode === '30d'
+    ? new Date(Date.UTC(compactMonthCursor.getUTCFullYear(), compactMonthCursor.getUTCMonth() + 1, 1, 12))
+    : parseDateKey(addDaysToDateKey(makeDateKey(compactMonthCursor.getUTCFullYear(), compactMonthCursor.getUTCMonth(), compactMonthCursor.getUTCDate()), 7));
   renderWeekStrip();
 });
 document.querySelector('#week-today-btn')?.addEventListener('click', () => {
@@ -5993,38 +6197,13 @@ document.querySelector('#week-today-btn')?.addEventListener('click', () => {
   void selectPlannerDate(taipeiDateKey());
   renderWeekStrip();
 });
-
-const WEEK_STRIP_COLLAPSED_KEY = 'dailyPlannerWeekStripCollapsed';
-function applyWeekStripCollapsed(collapsed) {
-  const panel = document.querySelector('#compact-week-strip');
-  const btn = document.querySelector('#week-collapse-btn');
-  if (panel) panel.classList.toggle('is-collapsed', collapsed);
-  if (btn) {
-    btn.setAttribute('aria-expanded', String(!collapsed));
-    const tip = collapsed ? '展開月曆' : '收合月曆';
-    btn.textContent = tip;
-    btn.setAttribute('aria-label', tip);
-    btn.dataset.tooltip = tip;
-  }
-}
-(() => {
-  let collapsed = false;
-  try {
-    collapsed = window.localStorage.getItem(WEEK_STRIP_COLLAPSED_KEY) === '1';
-  } catch {
-    collapsed = false;
-  }
-  applyWeekStripCollapsed(collapsed);
-})();
-document.querySelector('#week-collapse-btn')?.addEventListener('click', () => {
-  const panel = document.querySelector('#compact-week-strip');
-  const nextCollapsed = !panel?.classList.contains('is-collapsed');
-  applyWeekStripCollapsed(nextCollapsed);
-  try {
-    window.localStorage.setItem(WEEK_STRIP_COLLAPSED_KEY, nextCollapsed ? '1' : '0');
-  } catch {
-    // ignore storage errors
-  }
+document.querySelectorAll('[data-week-mode]').forEach((button) => {
+  button.addEventListener('click', () => {
+    weekCalendarMode = ['7d', '30d', 'off'].includes(button.dataset.weekMode) ? button.dataset.weekMode : '7d';
+    if (weekCalendarMode !== 'off') compactMonthCursor = parseDateKey(selectedPlannerDateKey || taipeiDateKey());
+    try { window.localStorage.setItem(WEEK_CALENDAR_MODE_KEY, weekCalendarMode); } catch { /* ignore storage errors */ }
+    renderWeekStrip();
+  });
 });
 
 document.querySelector('#delete-edit-task')?.addEventListener('click', async () => {
