@@ -3928,7 +3928,7 @@ function scheduleSpringLoad(el, dateKey, mode) {
 }
 
 function clearV2SlotDropIndicators() {
-  document.querySelectorAll('.v2-task-card.is-drop-before, .v2-task-card.is-drop-after, .v2-event-card.is-drop-before, .v2-event-card.is-drop-after, .v2-timeline-slot.is-drop-target').forEach((el) => {
+  document.querySelectorAll('.v2-task-card.is-drop-before, .v2-task-card.is-drop-after, .v2-event-card.is-drop-before, .v2-event-card.is-drop-after, .now-indicator-v2.is-drop-before, .now-indicator-v2.is-drop-after, .v2-timeline-slot.is-drop-target').forEach((el) => {
     el.classList.remove('is-drop-before', 'is-drop-after', 'is-drop-target');
   });
 }
@@ -4580,9 +4580,11 @@ function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsL
       (a, b) => (eventStartMinutes(a) ?? -1) - (eventStartMinutes(b) ?? -1),
     );
     const validEventIds = new Set(sortedEvents.map((ev) => ev.id));
-    const fallbackSlotKey = sortedEvents.length > 0 ? sortedEvents[sortedEvents.length - 1].id : '';
+    if (isActiveBucket) validEventIds.add('__now__');
+    const fallbackSlotKey = sortedEvents.length > 0 ? sortedEvents[sortedEvents.length - 1].id : (isActiveBucket ? '__now__' : '');
     const slotTasksMap = new Map();
     slotTasksMap.set('', []);
+    if (isActiveBucket) slotTasksMap.set('__now__', []);
     sortedEvents.forEach((ev) => slotTasksMap.set(ev.id, []));
 
     bucketTasks.forEach((task) => {
@@ -4590,18 +4592,27 @@ function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsL
       let targetSlotKey;
       if (validEventIds.has(rawAfter)) {
         targetSlotKey = rawAfter;
-      } else if (task.timelineAfterEventId === '' && sortedEvents.length > 0) {
+      } else if (task.timelineAfterEventId === '' && (sortedEvents.length > 0 || isActiveBucket)) {
         targetSlotKey = '';
       } else {
         const tMins = timeStringToMinutes(task.reminderTime);
         if (tMins !== null && sortedEvents.length > 0) {
           let chosen = '';
+          let chosenMins = -1;
           for (const ev of sortedEvents) {
             const eMins = eventStartMinutes(ev) ?? -1;
-            if (eMins <= tMins) chosen = ev.id;
-            else break;
+            if (eMins <= tMins) {
+              chosen = ev.id;
+              chosenMins = eMins;
+            } else {
+              break;
+            }
           }
-          targetSlotKey = chosen;
+          if (isActiveBucket && tMins > nowMinutes && chosenMins <= nowMinutes) {
+            targetSlotKey = '__now__';
+          } else {
+            targetSlotKey = chosen;
+          }
         } else {
           targetSlotKey = fallbackSlotKey;
         }
@@ -4666,11 +4677,6 @@ function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsL
       }
 
       tasksInSlot.forEach((task) => {
-        const tMins = timeStringToMinutes(task.reminderTime);
-        if (isActiveBucket && !nowInserted && tMins !== null && tMins > nowMinutes) {
-          slotEl.append(buildGlowingNowIndicator(tMins));
-          nowInserted = true;
-        }
         const card = buildV2TaskCard(task, { readOnly, dateKey, showSource });
         if (!readOnly) {
           attachMobileLongPressDrag(card, task.id, dateKey, container);
@@ -4712,22 +4718,66 @@ function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsL
         slotEl.append(card);
       });
 
-      if (isActiveBucket && !nowInserted && nextEventIdx === sortedEvents.length && tasksInSlot.length === 0) {
-        // Now indicator will be appended at end of itemsWrap below
-      }
       return slotEl;
     };
 
+    const appendNowAnchor = (nextEventMins, nextEventIdx, prevSlotKey) => {
+      const nowEl = buildGlowingNowIndicator(nextEventMins);
+      nowEl.dataset.bucket = bucketId;
+      nowEl.dataset.prevAfterEventId = prevSlotKey;
+      if (!readOnly) {
+        nowEl.addEventListener('dragover', (e) => {
+          if (!draggedTaskIdV2) return;
+          e.preventDefault();
+          e.stopPropagation();
+          clearV2SlotDropIndicators();
+          const rect = nowEl.getBoundingClientRect();
+          const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+          nowEl.classList.add(pos === 'before' ? 'is-drop-before' : 'is-drop-after');
+        });
+        nowEl.addEventListener('dragleave', (e) => {
+          if (!nowEl.contains(e.relatedTarget)) {
+            nowEl.classList.remove('is-drop-before', 'is-drop-after');
+          }
+        });
+        nowEl.addEventListener('drop', (e) => {
+          const taskId = draggedTaskIdV2 || e.dataTransfer?.getData('text/plain');
+          if (!taskId) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const rect = nowEl.getBoundingClientRect();
+          const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+          const targetAfterEventId = pos === 'before' ? prevSlotKey : '__now__';
+          const targetSlotEl = slotElements.get(targetAfterEventId) || null;
+          const orderedSiblingIds = resolveV2SlotDropOrder(targetSlotEl, taskId, {
+            position: pos === 'before' ? 'end' : 'start',
+          });
+          void placeTaskInV2TimelineSlot({
+            taskId,
+            dateKey,
+            bucket: bucketId,
+            afterEventId: targetAfterEventId,
+            orderedSiblingIds,
+            updateBucket: !isUnified,
+          });
+        });
+      }
+      itemsWrap.append(nowEl);
+      itemsWrap.append(buildSlotEl('__now__', nextEventIdx));
+      nowInserted = true;
+    };
+
     itemsWrap.append(buildSlotEl('', 0));
+    let lastSlotKey = '';
 
     sortedEvents.forEach((ev, idx) => {
       const evMins = eventStartMinutes(ev);
       if (isActiveBucket && !nowInserted && evMins !== null && evMins > nowMinutes) {
-        itemsWrap.append(buildGlowingNowIndicator(evMins));
-        nowInserted = true;
+        appendNowAnchor(evMins, idx, lastSlotKey);
+        lastSlotKey = '__now__';
       }
       const evCard = buildV2EventCard(ev, { readOnly });
-      const prevAfterEventId = idx === 0 ? '' : sortedEvents[idx - 1].id;
+      const prevAfterEventId = lastSlotKey;
       evCard.dataset.bucket = bucketId;
       evCard.dataset.prevAfterEventId = prevAfterEventId;
       if (!readOnly) {
@@ -4769,10 +4819,11 @@ function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsL
       }
       itemsWrap.append(evCard);
       itemsWrap.append(buildSlotEl(ev.id, idx + 1));
+      lastSlotKey = ev.id;
     });
 
     if (isActiveBucket && !nowInserted) {
-      itemsWrap.append(buildGlowingNowIndicator(nextFutureMinutesAfter(sortedEvents.length)));
+      appendNowAnchor(nextFutureMinutesAfter(sortedEvents.length), sortedEvents.length, lastSlotKey);
     }
   };
 
