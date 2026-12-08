@@ -445,8 +445,7 @@ export function createMinoStore(onChange) {
       }),
     );
 
-    // Read ALL standard Daily Planner `tasks` (both scheduled and unscheduled inbox items)
-    // -> Appears in Mino's right "雜事" list (and corresponding day timeline if scheduled), two-way synced!
+    // Read ALL standard Daily Planner `tasks` (including any legacy exam chapters saved before minoTasks split)
     unsubs.push(
       onSnapshot(userCollection(uid, 'tasks'), (snap) => {
         standardScheduledTasksCache = snap.docs
@@ -455,8 +454,7 @@ export function createMinoStore(onChange) {
             id: d.id,
             _collection: 'tasks',
             _fromStandard: true,
-          }))
-          .filter((t) => !t.examId);
+          }));
         rebuildMergedTasks();
         emit();
       }),
@@ -482,10 +480,18 @@ export function createMinoStore(onChange) {
       onSnapshot(userDoc(uid, 'notes', 'minoWhiteboard'), (snap) => {
         if (snap.exists()) {
           const data = snap.data();
+          const decodedStrokes = Array.isArray(data.strokes)
+            ? data.strokes.map((s) => ({
+              ...s,
+              points: Array.isArray(s?.points)
+                ? s.points.map((p) => (Array.isArray(p) ? p : [Number(p?.x) || 0, Number(p?.y) || 0]))
+                : [],
+            }))
+            : [];
           state.whiteboard = {
             mode: data.mode === 'draw' ? 'draw' : 'text',
             text: typeof data.text === 'string' ? data.text : '',
-            strokes: Array.isArray(data.strokes) ? data.strokes : [],
+            strokes: decodedStrokes,
           };
         } else {
           state.whiteboard = { mode: 'text', text: '', strokes: [] };
@@ -1099,8 +1105,17 @@ export function createMinoStore(onChange) {
       return;
     }
     if (mode === 'firebase' && uid) {
+      // Firestore disallows nested arrays [[x,y]], so serialize points as [{x,y}]
+      const firestoreStrokes = clean.strokes.map((s) => ({
+        ...s,
+        points: Array.isArray(s?.points)
+          ? s.points.map((p) => (Array.isArray(p) ? { x: p[0], y: p[1] } : { x: Number(p?.x) || 0, y: Number(p?.y) || 0 }))
+          : [],
+      }));
       await setDoc(userDoc(uid, 'notes', 'minoWhiteboard'), {
-        ...clean,
+        mode: clean.mode,
+        text: clean.text,
+        strokes: firestoreStrokes,
         updatedAt: serverTimestamp(),
       }, { merge: true });
     }

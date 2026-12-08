@@ -370,8 +370,8 @@ function getSimpleCategoryTasks(categoryId) {
 
 function getMiscTasks() {
   return appData.tasks.filter((t) => {
-    if (t._fromStandard) return true;
     if (t.examId || t.categoryId) return false;
+    if (t._fromStandard) return true;
     return t.minoBucket === 'misc' || !t.plannedDate;
   });
 }

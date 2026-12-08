@@ -2458,3 +2458,71 @@ body.mino-is-dragging .slot-edge-hint {
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* ============================================================================
+   Mino Layout & Exam Compactness Refinements (2026-12-08)
+   - Remove unused Scratchpad / Whiteboard so Calendar spans full width
+   - Move Misc panel below Left Exam column -> roomy 2-column workspace
+   - Slim down Exam card typography & pills so titles never squeeze to 1 char
+   ============================================================================ */
+#whiteboard-panel {
+  display: none !important;
+}
+
+.mino-top-row {
+  grid-template-columns: 1fr !important;
+}
+
+@media (min-width: 961px) {
+  .mino-workspace {
+    grid-template-columns: 380px minmax(0, 1fr) !important;
+    grid-template-rows: auto auto;
+    align-items: start;
+  }
+  #left-drawer {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  #right-drawer {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  #center-timeline-panel {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+@media (min-width: 961px) and (max-width: 1200px) {
+  .mino-workspace {
+    grid-template-columns: 340px minmax(0, 1fr) !important;
+  }
+}
+
+/* Slimmer exam cards so titles read cleanly without wrapping/cramping */
+.mino-exam-card {
+  padding: 9px 10px !important;
+}
+.mino-exam-head {
+  gap: 6px !important;
+  align-items: center !important;
+}
+.mino-exam-title-btn,
+.mino-exam-title {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1.38 !important;
+  min-width: 0;
+}
+.mino-exam-range {
+  font-size: 11.5px !important;
+  opacity: 0.78;
+}
+.mino-exam-date-pill,
+.mino-deadline-pill {
+  font-size: 10.5px !important;
+  padding: 2px 6px !important;
+  white-space: nowrap !important;
+  flex-shrink: 0;
+}
