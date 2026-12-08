@@ -430,6 +430,14 @@ function plannerDayMode(dateKey = selectedPlannerDateKey) {
   return 'today';
 }
 
+function formatMinoStyleDateHeading(dateKey) {
+  const parts = String(dateKey || '').split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return String(dateKey || '');
+  const [y, m, d] = parts;
+  const weekday = formatDateKey(dateKey, { weekday: 'short' });
+  return `${y} 年 ${m} 月 ${d} 日（${weekday}）`;
+}
+
 function renderPlannerDayControls() {
   const mode = plannerDayMode();
   const todayKey = taipeiDateKey();
@@ -442,12 +450,8 @@ function renderPlannerDayControls() {
     : mode === 'future'
       ? `${plannerDateLabel(selectedPlannerDateKey)}要推進的事`
       : '今日要推進的事';
-  plannerTimelineTitle.textContent = mode === 'history'
-    ? `${plannerDateLabel(selectedPlannerDateKey)}時間線`
-    : mode === 'future'
-      ? `${plannerDateLabel(selectedPlannerDateKey)}時間線`
-      : '今日時間線';
-  plannerTimelineKicker.textContent = mode === 'history' ? 'DAY ARCHIVE' : mode === 'future' ? 'TOMORROW PLAN' : 'TODAY TIMELINE';
+  plannerTimelineTitle.textContent = formatMinoStyleDateHeading(selectedPlannerDateKey);
+  plannerTimelineKicker.textContent = 'DAY TIMELINE';
   const timelineTip = mode === 'history'
     ? '歷史快照唯讀；之後的待辦變更不會改寫這一天的紀錄。'
     : mode === 'future'
@@ -1734,14 +1738,19 @@ function renderTodayTimeline() {
 
   const dateChip = document.querySelector('#today-timeline-date-chip');
   if (dateChip) {
-    const weekday = formatDateKey(dateKey, { weekday: 'short' });
-    dateChip.textContent = `${dateKey.slice(5).replace('-', '/')} ${weekday}`;
+    const todayKey = taipeiDateKey();
+    const diffDays = Math.round((new Date(`${dateKey}T00:00:00+08:00`) - new Date(`${todayKey}T00:00:00+08:00`)) / 86400000);
+    if (diffDays === 0) dateChip.textContent = '今天';
+    else if (diffDays === 1) dateChip.textContent = '明天';
+    else if (diffDays === -1) dateChip.textContent = '昨天';
+    else if (diffDays > 1) dateChip.textContent = `${diffDays} 天後`;
+    else dateChip.textContent = `${Math.abs(diffDays)} 天前`;
+  }
+  if (plannerTimelineKicker) {
+    plannerTimelineKicker.textContent = 'DAY TIMELINE';
   }
   if (plannerTimelineTitle) {
-    const modeSuffix = todayBucketModeEnabled ? '早／中／晚時間線' : '時間線';
-    plannerTimelineTitle.textContent = dateKey === taipeiDateKey()
-      ? `今日${modeSuffix}`
-      : `${formatDateKey(dateKey, { month: 'numeric', day: 'numeric', weekday: 'short' })} · ${modeSuffix}`;
+    plannerTimelineTitle.textContent = formatMinoStyleDateHeading(dateKey);
   }
 
   updateCount(todayCount, todayTasks.length, '項待辦');
