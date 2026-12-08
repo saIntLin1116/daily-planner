@@ -1370,9 +1370,14 @@ function normalizeTimeInput(input, finishTyping = false) {
 }
 
 function eventsForDate(dateKey) {
+  const sortKey = (ev) => {
+    if (ev.allDay) return -1;
+    const m = eventStartMinutes(ev);
+    return m !== null ? m : 9999;
+  };
   return schedules
     .filter((event) => event.date === dateKey)
-    .sort((a, b) => eventTimeLabel(a).localeCompare(eventTimeLabel(b)));
+    .sort((a, b) => sortKey(a) - sortKey(b) || (a.name || '').localeCompare(b.name || ''));
 }
 
 function createDailyPlanContext() {
@@ -2013,22 +2018,25 @@ function renderCalendar() {
     const tags = document.createElement('div');
     tags.className = 'cal-day-tags';
     const tagItems = [];
-    dayEvents.slice(0, 2).forEach((item) => {
+    dayEvents.forEach((item) => {
+      const sortMins = item.allDay ? -1 : (eventStartMinutes(item) ?? 9999);
       const prefix = item.allDay ? '全天 ' : (item.startTime ? `${item.startTime} ` : '');
-      tagItems.push({ kind: 'event', text: `${prefix}${item.name}`, color: eventCategoryColor(item.category) });
+      tagItems.push({ kind: 'event', sortMins, text: `${prefix}${item.name}`, color: eventCategoryColor(item.category) });
     });
-    if (dayDoTasks.length) {
-      tagItems.push({
-        kind: 'do',
-        text: dayDoTasks.length === 1 ? `● ${dayDoTasks[0].name}` : `● ${dayDoTasks.length} 項待辦`,
-      });
-    }
-    if (dayDueTasks.length) {
-      tagItems.push({
-        kind: 'due',
-        text: dayDueTasks.length === 1 ? `截止 ${dayDueTasks[0].name}` : `${dayDueTasks.length} 項截止`,
-      });
-    }
+    dayDoTasks.forEach((task) => {
+      const mins = timeStringToMinutes(task.reminderTime);
+      const bucketFallback = task.timeBucket === 'morning' ? 540 : task.timeBucket === 'afternoon' ? 840 : task.timeBucket === 'evening' ? 1140 : 9999;
+      const sortMins = mins !== null ? mins : bucketFallback;
+      const prefix = task.reminderTime ? `${task.reminderTime} ` : '● ';
+      tagItems.push({ kind: 'do', sortMins, text: `${prefix}${task.name}` });
+    });
+    dayDueTasks.forEach((task) => {
+      const mins = timeStringToMinutes(task.reminderTime);
+      const sortMins = mins !== null ? mins : 9998;
+      const prefix = task.reminderTime ? `${task.reminderTime} 截 ` : '截止 ';
+      tagItems.push({ kind: 'due', sortMins, text: `${prefix}${task.name}` });
+    });
+    tagItems.sort((a, b) => a.sortMins - b.sortMins);
     tagItems.slice(0, 3).forEach((entry) => {
       const tag = document.createElement('span');
       tag.className = `cal-mini-tag is-${entry.kind}`;

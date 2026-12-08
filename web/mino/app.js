@@ -668,46 +668,62 @@ function renderCalendar() {
     const tagsWrap = document.createElement('div');
     tagsWrap.className = 'cal-cell-tags';
 
-    const chipEntries = [];
-    // Prioritize focused exam chapters first so they are never truncated
-    const orderedStudy = [...dayStudyTasks].sort((a, b) => {
-      if (!focusedExam) return 0;
-      return (b.examId === focusedExam.id ? 1 : 0) - (a.examId === focusedExam.id ? 1 : 0);
-    });
+    const toTimeSortMins = (timeStr, allDay = false, bucket = 'unassigned') => {
+      if (allDay) return -1;
+      if (typeof timeStr === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(timeStr)) {
+        return Number(timeStr.slice(0, 2)) * 60 + Number(timeStr.slice(3, 5));
+      }
+      if (bucket === 'morning') return 540;
+      if (bucket === 'afternoon') return 840;
+      if (bucket === 'evening') return 1140;
+      return 9999;
+    };
 
-    orderedStudy.forEach((task) => {
+    const chipEntries = [];
+    dayStudyTasks.forEach((task) => {
       const ex = activeExamMap.get(task.examId);
-      const chipLabel = task.isParentSchedule
+      const baseLabel = task.isParentSchedule
         ? task.name
         : `${ex ? ex.title + ' ' : ''}${task.name}`;
+      const chipLabel = task.reminderTime ? `${task.reminderTime} ${baseLabel}` : baseLabel;
       chipEntries.push({
         kind: 'study',
         label: chipLabel,
         color: ex?.color || '#a78bfa',
         done: task.status === 'done',
         dimmed: Boolean(focusedExam && task.examId !== focusedExam.id),
+        focusedPriority: Boolean(focusedExam && task.examId === focusedExam.id) ? 0 : 1,
+        sortMins: toTimeSortMins(task.reminderTime, false, task.timeBucket),
       });
     });
 
     dayEvents.forEach((ev) => {
+      const prefix = ev.allDay ? '全天 ' : (ev.startTime ? `${ev.startTime} ` : '');
       chipEntries.push({
         kind: 'event',
-        label: ev.name,
+        label: `${prefix}${ev.name}`,
         color: store.resolveEventCategoryColor(ev.category, ev.categoryColor),
         done: false,
         dimmed: Boolean(focusedExam),
+        focusedPriority: 1,
+        sortMins: toTimeSortMins(ev.startTime, ev.allDay),
       });
     });
 
     dayOtherTasks.forEach((t) => {
+      const prefix = t.reminderTime ? `${t.reminderTime} ` : '';
       chipEntries.push({
         kind: 'misc',
-        label: t.name,
+        label: `${prefix}${t.name}`,
         color: '',
         done: t.status === 'done',
         dimmed: Boolean(focusedExam),
+        focusedPriority: 1,
+        sortMins: toTimeSortMins(t.reminderTime, false, t.timeBucket),
       });
     });
+
+    chipEntries.sort((a, b) => a.focusedPriority - b.focusedPriority || a.sortMins - b.sortMins);
 
     const maxChips = isMonth ? 3 : 4;
     chipEntries.slice(0, maxChips).forEach((entry) => {
@@ -1261,10 +1277,17 @@ function renderTimeline() {
   el.selectedDayRelBadge.textContent = relativeDayLabel(dateKey);
   el.selectedDayLabel.textContent = formatFullDateLabel(dateKey);
 
-  // Filter items for selected date
+  // Filter items for selected date (all-day first, then strictly chronological by startTime)
+  const eventSortMinutes = (ev) => {
+    if (ev.allDay) return -1;
+    if (typeof ev.startTime === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(ev.startTime)) {
+      return Number(ev.startTime.slice(0, 2)) * 60 + Number(ev.startTime.slice(3, 5));
+    }
+    return 9999;
+  };
   const dayEvents = appData.events
     .filter((ev) => ev.date === dateKey)
-    .sort((a, b) => (a.startTime || '99:99').localeCompare(b.startTime || '99:99'));
+    .sort((a, b) => eventSortMinutes(a) - eventSortMinutes(b) || (a.name || '').localeCompare(b.name || ''));
 
   const dayExamMilestones = appData.exams.filter(
     (ex) => ex.status !== 'archived' && ex.examDate === dateKey,
@@ -1356,17 +1379,46 @@ function renderTimeline() {
     slotTasksMap.set('', []);
     bucketEvents.forEach((ev) => slotTasksMap.set(ev.id, []));
 
+    const taskTimeMinutes = (task) => {
+      if (typeof task.reminderTime === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(task.reminderTime)) {
+        return Number(task.reminderTime.slice(0, 2)) * 60 + Number(task.reminderTime.slice(3, 5));
+      }
+      return null;
+    };
+
     bucketTasks.forEach((task) => {
       const rawAfter = task.timelineAfterEventId || '';
-      const targetSlotKey = rawAfter === ''
-        ? (task.timelineAfterEventId === '' && bucketEvents.length > 0 ? '' : fallbackSlotKey)
-        : (validEventIds.has(rawAfter) ? rawAfter : fallbackSlotKey);
+      let targetSlotKey;
+      if (validEventIds.has(rawAfter)) {
+        targetSlotKey = rawAfter;
+      } else if (task.timelineAfterEventId === '' && bucketEvents.length > 0) {
+        targetSlotKey = '';
+      } else {
+        const tMins = taskTimeMinutes(task);
+        if (tMins !== null && bucketEvents.length > 0) {
+          // Place timed task chronologically right after the last event that starts <= tMins
+          let chosen = '';
+          for (const ev of bucketEvents) {
+            const eMins = eventSortMinutes(ev);
+            if (eMins <= tMins) chosen = ev.id;
+            else break;
+          }
+          targetSlotKey = chosen;
+        } else {
+          targetSlotKey = fallbackSlotKey;
+        }
+      }
       slotTasksMap.get(targetSlotKey).push(task);
     });
 
-    // Sort tasks inside each slot by timelineOrder
+    // Sort tasks inside each slot by reminderTime first, then timelineOrder
     slotTasksMap.forEach((list) => {
       list.sort((a, b) => {
+        const ta = taskTimeMinutes(a);
+        const tb = taskTimeMinutes(b);
+        if (ta !== null && tb !== null && ta !== tb) return ta - tb;
+        if (ta !== null && tb === null) return -1;
+        if (ta === null && tb !== null) return 1;
         const ao = Number.isFinite(a.timelineOrder) ? a.timelineOrder : 9999;
         const bo = Number.isFinite(b.timelineOrder) ? b.timelineOrder : 9999;
         return ao - bo || (a.order ?? 9999) - (b.order ?? 9999);
