@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap">
-  <link rel="stylesheet" href="style.css?v=planner-ui-v2-20261209-2">
-  <script type="module" src="script.js?v=planner-ui-v2-20261209-2"></script>
+  <link rel="stylesheet" href="style.css?v=planner-ui-v2-20261209-3">
+  <script type="module" src="script.js?v=planner-ui-v2-20261209-3"></script>
 </head>
 <body class="ui-v2">
   <main class="page-shell">
@@ -133,23 +133,42 @@
         <span class="visually-hidden" id="planner-day-kicker">YOUR DAY</span>
         <time class="visually-hidden" id="today-page-date"></time>
 
-        <!-- Compact 7-day week strip -->
-        <section class="panel week-strip-panel" id="compact-week-strip" aria-label="本週預排">
+        <!-- 可收合月曆 -->
+        <section class="panel week-strip-panel" id="compact-week-strip" aria-label="月曆預排">
           <div class="week-strip-toolbar">
             <div class="week-strip-title-group">
-              <span class="section-kicker">THIS WEEK</span>
-              <h3 class="week-strip-title" id="week-strip-title">本週預排</h3>
+              <span class="section-kicker">月曆</span>
+              <h3 class="week-strip-title" id="week-strip-title">載入月曆…</h3>
             </div>
             <div class="week-strip-actions">
-              <button class="pill-btn" id="week-prev-btn" type="button" aria-label="上一週" data-tooltip="上一週">‹</button>
+              <button class="pill-btn" id="week-prev-btn" type="button" aria-label="上個月" data-tooltip="上個月">‹</button>
               <button class="pill-btn is-accent" id="week-today-btn" type="button">今天</button>
-              <button class="pill-btn" id="week-next-btn" type="button" aria-label="下一週" data-tooltip="下一週">›</button>
-              <button class="v2-icon-btn is-primary" id="week-add-event-btn" type="button" aria-label="新增行程" data-tooltip="新增行程">＋</button>
-              <button class="v2-icon-btn" id="week-collapse-btn" type="button" aria-expanded="true" aria-controls="week-strip-days" aria-label="收合週曆" data-tooltip="收合週曆">▴</button>
+              <button class="pill-btn" id="week-next-btn" type="button" aria-label="下個月" data-tooltip="下個月">›</button>
+              <button class="pill-btn is-accent" id="week-add-event-btn" type="button">＋ 行程</button>
+              <button class="pill-btn" id="week-collapse-btn" type="button" aria-expanded="true" aria-controls="week-strip-days" aria-label="收合月曆" data-tooltip="收合月曆">收合月曆</button>
             </div>
           </div>
-          <div class="week-strip-days" id="week-strip-days" role="listbox" aria-label="選擇本週日期"></div>
+          <div class="week-calendar-weekdays" aria-hidden="true"><span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span></div>
+          <div class="week-strip-days" id="week-strip-days" role="listbox" aria-label="選擇本月日期"></div>
         </section>
+
+        <div class="wb-mobile-drawers" aria-label="工作區面板">
+          <button class="pill-btn" type="button" data-wb-drawer="cats" aria-expanded="false">分類</button>
+          <button class="pill-btn" type="button" data-wb-drawer="misc" aria-expanded="false">雜事</button>
+        </div>
+        <div class="wb-grid">
+          <aside class="panel wb-col-cats" id="wb-col-cats" aria-label="考試與待辦分類">
+            <header class="wb-panel-head">
+              <div><p class="section-kicker">分類與進度</p><h3>考試／待辦分類</h3></div>
+              <button class="pill-btn wb-collapse-cats" id="wb-cats-toggle" type="button" aria-expanded="true">隱藏分類</button>
+            </header>
+            <div class="wb-categories-list" id="wb-categories-list" aria-live="polite"></div>
+            <div class="wb-new-cat-dropzone" id="wb-new-cat-dropzone" tabindex="0">
+              <span aria-hidden="true">＋</span><span>拖曳雜事至此懸停可建立新分類</span>
+            </div>
+          </aside>
+
+          <div class="wb-col-timeline">
 
         <!-- Legacy hidden day switcher preserved for drawer hooks -->
         <nav class="planner-day-switcher" hidden aria-label="今日頁日期">
@@ -256,6 +275,22 @@
           <p class="empty-message" id="today-completed-empty" hidden>今日頁還沒有完成的待辦。</p>
           <button class="small-button completion-more-button" id="today-completed-more" type="button" data-action="show-more-completions" data-source="today" hidden>顯示更多</button>
         </details>
+          </div>
+
+          <aside class="panel wb-col-misc" id="wb-col-misc" aria-label="雜事區">
+            <header class="wb-panel-head">
+              <div><p class="section-kicker">待安排與追蹤中</p><h3>雜事區</h3></div>
+            </header>
+            <div class="wb-source-filters" id="wb-source-filters" role="tablist" aria-label="依來源篩選雜事"></div>
+            <form class="wb-misc-form" id="wb-misc-form">
+              <label class="visually-hidden" for="wb-misc-input">新增雜事</label>
+              <input id="wb-misc-input" maxlength="120" placeholder="新增一件雜事…" required>
+              <button class="v2-icon-btn is-primary" type="submit" aria-label="新增雜事">＋</button>
+            </form>
+            <div class="wb-misc-list" id="wb-misc-list" aria-live="polite"></div>
+            <p class="empty-message wb-misc-empty" id="wb-misc-empty" hidden>目前沒有符合條件的雜事。</p>
+          </aside>
+        </div>
       </section>
 
       <!-- ===================== INBOX / BACKLOG VIEW ===================== -->
@@ -632,6 +667,44 @@
           <label>分鐘<select id="time-picker-minute" aria-label="分鐘"></select></label>
         </div>
         <div class="dialog-actions"><button class="small-button" value="cancel">取消</button><button class="small-button is-primary" id="time-picker-confirm" type="button">套用</button></div>
+      </form>
+    </dialog>
+
+    <div class="v2-fab-dock" aria-label="浮動工具">
+      <button class="v2-fab" id="wb-float-toggle-btn" type="button" aria-expanded="false" aria-controls="wb-float-drawer">✎ 白板 / 筆記</button>
+      <button class="v2-fab is-gemini" id="gemini-float-toggle-btn" type="button" aria-expanded="false" aria-controls="gemini-float-drawer">✦ Gemini</button>
+    </div>
+
+    <aside class="v2-float-drawer wb-float-drawer" id="wb-float-drawer" hidden aria-label="白板與筆記">
+      <header class="v2-float-head"><div><p class="section-kicker">隨手記下來</p><h2>白板 / 筆記</h2></div><button class="v2-icon-btn" type="button" data-close-float="wb" aria-label="關閉白板與筆記">×</button></header>
+      <div class="v2-float-tabs" role="tablist" aria-label="白板與筆記模式">
+        <button class="is-active" type="button" role="tab" aria-selected="true" data-wb-mode="text">文字筆記</button>
+        <button type="button" role="tab" aria-selected="false" data-wb-mode="draw">手繪畫板</button>
+      </div>
+      <section class="wb-note-pane" data-wb-pane="text">
+        <div class="wb-note-tools"><button type="button" data-note-insert="• ">• 項目</button><button type="button" data-note-insert="☐ ">☐ 待辦</button><button class="small-button is-primary" type="button" id="wb-note-save">儲存</button></div>
+        <textarea id="wb-note-text" placeholder="寫下靈感、待辦或提醒…" aria-label="文字筆記"></textarea>
+      </section>
+      <section class="wb-draw-pane" data-wb-pane="draw" hidden>
+        <div class="wb-canvas-tools"><div class="wb-color-swatches" aria-label="筆色"><button type="button" data-pen-color="#f3eff0" aria-label="白色" class="is-active"></button><button type="button" data-pen-color="#76bcb5" aria-label="青綠色"></button><button type="button" data-pen-color="#a78bfa" aria-label="紫色"></button><button type="button" data-pen-color="#c95d63" aria-label="珊瑚色"></button></div><label class="wb-size-control">筆粗<input id="wb-pen-size" type="range" min="2" max="18" value="4"></label><button class="small-button" id="wb-eraser" type="button" aria-pressed="false">橡皮擦</button><button class="small-button" id="wb-undo" type="button">復原</button><button class="small-button" id="wb-clear" type="button">清除</button><button class="small-button is-primary" id="wb-canvas-save" type="button">儲存</button></div>
+        <canvas id="wb-canvas" aria-label="手繪畫板"></canvas>
+      </section>
+      <p class="v2-float-status" id="wb-save-status" role="status" aria-live="polite"></p>
+    </aside>
+
+    <aside class="v2-float-drawer gemini-float-drawer" id="gemini-float-drawer" hidden aria-label="Gemini 對話">
+      <header class="v2-float-head"><div><p class="section-kicker">依照當日安排提供建議</p><h2>Gemini 對話</h2></div><div class="v2-float-head-actions"><button class="small-button" id="gemini-float-clear" type="button">清除對話</button><button class="v2-icon-btn" type="button" data-close-float="gemini" aria-label="關閉 Gemini 對話">×</button></div></header>
+      <div class="gemini-float-messages" id="gemini-float-messages" aria-live="polite"></div>
+      <div class="gemini-float-starters" id="gemini-float-starters"><button type="button">幫我排今天順序</button><button type="button">今天還有多少空檔？</button><button type="button">拆解近期考試複習</button></div>
+      <form class="gemini-float-form" id="gemini-float-form"><label class="visually-hidden" for="gemini-float-input">傳送訊息給 Gemini</label><textarea id="gemini-float-input" rows="2" placeholder="詢問今日安排…"></textarea><button class="small-button is-primary" id="gemini-float-send" type="submit">送出</button></form>
+      <p class="v2-float-status" id="gemini-float-status" role="status" aria-live="polite"></p>
+    </aside>
+
+    <dialog class="wb-category-dialog" id="wb-category-dialog" aria-labelledby="wb-category-title">
+      <form id="wb-category-form"><header class="wb-panel-head"><div><p class="section-kicker">新增分類與項目</p><h2 id="wb-category-title">建立新分類</h2></div><button class="v2-icon-btn" id="wb-category-cancel" type="button" aria-label="取消">×</button></header>
+        <label for="wb-category-name">分類名稱</label><input id="wb-category-name" maxlength="40" required>
+        <div class="wb-category-colors" role="radiogroup" aria-label="分類顏色"><button type="button" data-category-color="#a78bfa" aria-label="紫色" class="is-selected"></button><button type="button" data-category-color="#76bcb5" aria-label="青綠色"></button><button type="button" data-category-color="#60a5fa" aria-label="藍色"></button><button type="button" data-category-color="#f59e0b" aria-label="琥珀色"></button><button type="button" data-category-color="#f472b6" aria-label="粉色"></button><button type="button" data-category-color="#c04868" aria-label="莓紅色"></button></div>
+        <p class="v2-float-status" id="wb-category-feedback" role="status"></p><div class="dialog-actions"><button class="small-button" type="button" data-close-category>取消</button><button class="small-button is-primary" type="submit">建立分類</button></div>
       </form>
     </dialog>
 

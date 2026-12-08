@@ -314,6 +314,27 @@ let currentUser = null;
 let tasks = [];
 let schedules = [];
 let categories = [];
+let plannerCategories = [];
+let plannerGroups = [];
+let stopPlannerCategoriesListener = null;
+let stopPlannerGroupsListener = null;
+let seededPlannerCategoriesUid = null;
+let activeMiscFilter = 'all';
+let compactMonthCursor = new Date(`${taipeiDateKey()}T12:00:00+08:00`);
+let categoryDropTimer = null;
+let categoryDropTaskId = null;
+let categoryDialogTaskId = null;
+let selectedPlannerCategoryColor = '#a78bfa';
+let whiteboardMode = 'text';
+let whiteboardTextSaveTimer = null;
+let whiteboardStrokes = [];
+let whiteboardCurrentStroke = null;
+let whiteboardPenColor = '#f3eff0';
+let whiteboardEraserActive = false;
+let whiteboardSaveTimer = null;
+let whiteboardLoadedUid = null;
+let floatingGeminiHistory = [];
+let floatingGeminiPending = false;
 const pendingCategoryNames = new Set();
 const completionVisibleCounts = { today: 5, inbox: 5 };
 let showCompletedTimelineTasks = true;
@@ -530,6 +551,7 @@ async function selectPlannerDate(dateKey) {
     && makeDateKey(dateParts.getUTCFullYear(), dateParts.getUTCMonth(), dateParts.getUTCDate()) === dateKey;
   if (!validDateKey) return;
   selectedPlannerDateKey = dateKey;
+  compactMonthCursor = parseDateKey(dateKey);
   if (selectedDateKey !== dateKey) setSelectedDate(dateKey, true);
   plannerHistorySnapshot = null;
   plannerHistoryError = '';
@@ -628,6 +650,52 @@ function updateCount(element, count, unit) {
 function userCollection(name) {
   if (!currentUser) throw new Error('請先登入再操作個人資料。');
   return collection(db, 'users', currentUser.uid, name);
+}
+
+function plannerCategoryCollection() {
+  return userCollection('plannerCategories');
+}
+
+function plannerGroupCollection() {
+  return userCollection('plannerGroups');
+}
+
+function plannerCategoryName(categoryId) {
+  return plannerCategories.find((item) => item.id === categoryId)?.name || '';
+}
+
+function plannerGroupsForTask(taskId) {
+  return plannerGroups.filter((group) => group.linkedTaskId === taskId);
+}
+
+async function seedPlannerCategoryIfNeeded() {
+  if (!currentUser || seededPlannerCategoriesUid === currentUser.uid) return;
+  seededPlannerCategoriesUid = currentUser.uid;
+  try {
+    const snapshot = await getDocs(plannerCategoryCollection());
+    if (!snapshot.empty || currentUser?.uid !== seededPlannerCategoriesUid) return;
+    await setDoc(doc(db, 'users', currentUser.uid, 'plannerCategories', 'cat-exams'), {
+      name: '考試', color: '#a78bfa', order: 0, isSystem: true, createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.error('建立預設分類失敗：', error.code || error.message);
+    seededPlannerCategoriesUid = null;
+  }
+}
+
+async function syncPlannerGroupStatuses() {
+  if (!currentUser || !tasksReady || !plannerGroups.length) return;
+  const uid = currentUser.uid;
+  const updates = plannerGroups.flatMap((group) => {
+    if (!group.linkedTaskId) return [];
+    const linkedTask = tasks.find((task) => task.id === group.linkedTaskId);
+    if (!linkedTask) return [];
+    const status = linkedTask.status || 'pending';
+    return group.status === status ? [] : [updateDoc(doc(db, 'users', uid, 'plannerGroups', group.id), {
+      status, updatedAt: serverTimestamp(),
+    }).catch((error) => console.error('同步分類項目狀態失敗：', error.code || error.message))];
+  });
+  await Promise.all(updates);
 }
 
 function dailySnapshotDocument(uid, dateKey) {
@@ -978,14 +1046,26 @@ function setSignedOutView(message = '請使用 Google 登入以查看個人資�
   stopTasksListener?.();
   stopEventsListener?.();
   stopCategoriesListener?.();
+  stopPlannerCategoriesListener?.();
+  stopPlannerGroupsListener?.();
   stopXpListener?.();
   stopCompletionHistoryListener?.();
   stopTasksListener = null;
   stopEventsListener = null;
   stopCategoriesListener = null;
+  stopPlannerCategoriesListener = null;
+  stopPlannerGroupsListener = null;
   stopXpListener = null;
   stopCompletionHistoryListener = null;
   currentUser = null;
+  plannerCategories = [];
+  plannerGroups = [];
+  seededPlannerCategoriesUid = null;
+  whiteboardLoadedUid = null;
+  floatingGeminiHistory = [];
+  floatingGeminiPending = false;
+  closeFloatingDrawer('wb');
+  closeFloatingDrawer('gemini');
   resetGeminiChat(null, true);
   tasks = [];
   schedules = [];
@@ -1082,8 +1162,7 @@ function getTodayTasks() {
 
 function getInboxTasks() {
   return tasks
-    .filter((task) => task.status !== 'done'
-      && (!task.plannedDate || task.plannedDate < taipeiDateKey()))
+    .filter((task) => task.status !== 'done' && !task.isSubtask)
     .sort((a, b) => getCreatedTime(b) - getCreatedTime(a) || a.id.localeCompare(b.id));
 }
 
@@ -1266,6 +1345,8 @@ function renderTasks() {
   const readOnly = plannerDayMode() === 'history';
 
   renderInboxV2(inboxTasks);
+  renderPlannerCategories();
+  renderMiscWorkbench();
   renderTomorrowInboxPicker();
   updateCount(inboxCount, inboxTasks.length, '項未排程');
   inboxNavCount.textContent = String(inboxTasks.length);
@@ -2325,9 +2406,17 @@ function startUserData(user) {
   stopTasksListener?.();
   stopEventsListener?.();
   stopCategoriesListener?.();
+  stopPlannerCategoriesListener?.();
+  stopPlannerGroupsListener?.();
   stopXpListener?.();
   stopCompletionHistoryListener?.();
   currentUser = user;
+  plannerCategories = [];
+  plannerGroups = [];
+  seededPlannerCategoriesUid = null;
+  whiteboardLoadedUid = null;
+  floatingGeminiHistory = [];
+  floatingGeminiPending = false;
   if (geminiChatOwnerUid !== user.uid) resetGeminiChat(user.uid, true);
   else updateGeminiChatControls();
   dashboard.hidden = false;
@@ -2390,6 +2479,7 @@ function startUserData(user) {
   stopTasksListener = onSnapshot(userCollection('tasks'), (snapshot) => {
     tasks = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
     tasksReady = true;
+    void syncPlannerGroupStatuses();
     updateAiPlanButton();
     if (eventsReady) renderPlannerDayControls();
     renderTasks();
@@ -2416,6 +2506,23 @@ function startUserData(user) {
       refreshCategoryManagerOptions(managedCategorySelect.value);
     }
     renderSchedules();
+  }, showDataError);
+
+  void seedPlannerCategoryIfNeeded();
+  stopPlannerCategoriesListener = onSnapshot(plannerCategoryCollection(), (snapshot) => {
+    plannerCategories = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name, 'zh-TW'));
+    renderPlannerCategories();
+    renderMiscWorkbench();
+    void seedPlannerCategoryIfNeeded();
+  }, showDataError);
+
+  stopPlannerGroupsListener = onSnapshot(plannerGroupCollection(), (snapshot) => {
+    plannerGroups = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || (a.title || '').localeCompare(b.title || '', 'zh-TW'));
+    void syncPlannerGroupStatuses();
+    renderPlannerCategories();
+    renderMiscWorkbench();
   }, showDataError);
 
   stopXpListener = onSnapshot(xpStatsDocument(user.uid), (snapshot) => {
@@ -2857,8 +2964,7 @@ function isIosSignInEnvironment() {
 
 geminiChatLauncher.addEventListener('click', () => {
   if (!currentUser) return;
-  geminiChatDialog.showModal();
-  geminiChatInput.focus();
+  openFloatingDrawer('gemini');
 });
 
 geminiChatCloseButton.addEventListener('click', () => geminiChatDialog.close());
@@ -3468,7 +3574,7 @@ const todayQuickTarget = document.querySelector('#today-quick-target');
 const todayQuickImportance = document.querySelector('#today-quick-importance');
 const todayQuickFeedback = document.querySelector('#today-quick-feedback');
 const aiPlanPanelEl = document.querySelector('#ai-plan-panel');
-const todayCompletedPanelEl = document.querySelector('#today-view > .completed-panel');
+const todayCompletedPanelEl = document.querySelector('#today-view .completed-panel');
 
 function applyFocusModeState(enabled) {
   document.body.classList.toggle('is-focus-mode', enabled);
@@ -3550,7 +3656,7 @@ document.querySelector('#drawer-ai-plan-btn')?.addEventListener('click', () => {
 
 document.querySelector('#drawer-gemini-chat-btn')?.addEventListener('click', () => {
   setToolsDrawerOpen(false);
-  geminiChatLauncher?.click();
+  openFloatingDrawer('gemini');
 });
 
 document.querySelector('#drawer-completed-btn')?.addEventListener('click', () => {
@@ -3739,31 +3845,25 @@ function formatDurationMinutes(mins) {
   return `${mins}m`;
 }
 
-// --- 1. Compact 7-Day Week Strip ---
+// --- 1. Compact Monthly Calendar ---
 function renderWeekStrip() {
   const container = document.querySelector('#week-strip-days');
   const titleEl = document.querySelector('#week-strip-title');
   if (!container) return;
 
   const todayKey = taipeiDateKey();
-  const baseKey = addDaysToDateKey(todayKey, weekStripOffsetDays);
-  const baseDate = parseDateKey(baseKey);
-  const sundayKey = addDaysToDateKey(baseKey, -baseDate.getUTCDay());
-  const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
-
-  if (titleEl) {
-    const y = baseDate.getUTCFullYear();
-    const m = baseDate.getUTCMonth() + 1;
-    const suffix = weekStripOffsetDays === 0
-      ? '本週預排'
-      : (weekStripOffsetDays < 0 ? '歷史週次' : '未來預排');
-    titleEl.textContent = `${y} 年 ${m} 月 · ${suffix}`;
-  }
+  const year = compactMonthCursor.getUTCFullYear();
+  const month = compactMonthCursor.getUTCMonth();
+  const monthDate = new Date(Date.UTC(year, month, 1, 12));
+  const startDate = new Date(Date.UTC(year, month, 1 - monthDate.getUTCDay(), 12));
+  if (titleEl) titleEl.textContent = new Intl.DateTimeFormat('zh-TW', {
+    timeZone: 'UTC', year: 'numeric', month: 'long',
+  }).format(monthDate);
 
   container.replaceChildren();
-  for (let i = 0; i < 7; i += 1) {
-    const dateKey = addDaysToDateKey(sundayKey, i);
-    const d = parseDateKey(dateKey);
+  for (let i = 0; i < 42; i += 1) {
+    const d = new Date(startDate.getTime() + i * 86_400_000);
+    const dateKey = makeDateKey(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
     const hasEvent = eventsForDate(dateKey).length > 0;
     const hasDo = tasks.some((t) => t.status !== 'done' && t.plannedDate === dateKey);
     const hasDue = tasks.some((t) => t.status !== 'done' && t.dueDate === dateKey);
@@ -3774,15 +3874,17 @@ function renderWeekStrip() {
     btn.dataset.date = dateKey;
     btn.setAttribute('role', 'option');
     btn.setAttribute('aria-selected', String(dateKey === selectedPlannerDateKey));
+    btn.setAttribute('aria-label', `${formatDateKey(dateKey, { year: 'numeric', month: 'long', day: 'numeric' })}，${hasEvent ? '有行程' : '沒有行程'}${hasDo ? '，有待辦' : ''}${hasDue ? '，有截止項目' : ''}`);
+    if (d.getUTCMonth() !== month) btn.classList.add('is-outside-month');
     if (dateKey === selectedPlannerDateKey) btn.classList.add('is-selected');
     if (dateKey === todayKey) btn.classList.add('is-today');
 
     const wd = document.createElement('span');
     wd.className = 'week-day-weekday';
-    wd.textContent = weekdays[i];
+    wd.textContent = d.getUTCMonth() === month && d.getUTCDate() === 1 ? `${d.getUTCMonth() + 1}月` : '';
     const num = document.createElement('span');
     num.className = 'week-day-num';
-    num.textContent = String(d.getUTCDate()).padStart(2, '0');
+    num.textContent = String(d.getUTCDate());
     const dots = document.createElement('span');
     dots.className = 'week-day-dots';
     if (hasEvent) {
@@ -3803,7 +3905,6 @@ function renderWeekStrip() {
     btn.append(wd, num, dots);
     btn.addEventListener('click', () => {
       void selectPlannerDate(dateKey);
-      renderWeekStrip();
     });
     btn.addEventListener('dragover', (e) => {
       if (!draggedTaskIdV2) return;
@@ -3936,6 +4037,9 @@ function clearV2SlotDropIndicators() {
 function resetV2DragState() {
   clearSpringLoad();
   clearV2SlotDropIndicators();
+  window.clearTimeout(categoryDropTimer);
+  categoryDropTimer = null;
+  categoryDropTaskId = null;
   draggedTaskIdV2 = null;
   draggedDateKeyV2 = null;
   lastV2DragEndMs = Date.now();
@@ -4106,6 +4210,9 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
       if (hoveredBucketEl) hoveredBucketEl.classList.remove('is-drop-target');
       hoveredBucketEl = null;
       hoveredDropIntent = null;
+      document.querySelectorAll('.wb-category-block.is-drop-target, .wb-new-cat-dropzone.is-drop-target').forEach((el) => el.classList.remove('is-drop-target'));
+      window.clearTimeout(categoryDropTimer);
+      categoryDropTaskId = null;
     }
   };
 
@@ -4140,7 +4247,10 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
 
     const targetTaskCard = target?.closest?.('.v2-task-card[data-id]');
     const targetEventCard = target?.closest?.('.v2-event-card[data-event-id]');
-    if (targetTaskCard && targetTaskCard !== card && rootContainer && rootContainer.contains(targetTaskCard)) {
+    const targetTimeline = target?.closest?.('.day-buckets-timeline');
+    const targetTaskIsValid = targetTaskCard && targetTaskCard !== card
+      && ((rootContainer && rootContainer.contains(targetTaskCard)) || targetTimeline);
+    if (targetTaskIsValid) {
       const slotEl = targetTaskCard.closest('.v2-timeline-slot');
       if (slotEl) {
         const rect = targetTaskCard.getBoundingClientRect();
@@ -4154,6 +4264,7 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
           updateBucket: slotEl.dataset.grouped === '1',
           targetCardId: targetTaskCard.dataset.id,
           position: pos,
+          dateKey: targetTimeline?.dataset.date || selectedPlannerDateKey,
         };
         if (hoveredBucketEl) {
           hoveredBucketEl.classList.remove('is-drop-target');
@@ -4164,7 +4275,7 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
       }
     }
 
-    if (targetEventCard && rootContainer && rootContainer.contains(targetEventCard)) {
+    if (targetEventCard && ((rootContainer && rootContainer.contains(targetEventCard)) || targetTimeline)) {
       const rect = targetEventCard.getBoundingClientRect();
       const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
       targetEventCard.classList.add(pos === 'before' ? 'is-drop-before' : 'is-drop-after');
@@ -4172,7 +4283,8 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
       const afterEventId = pos === 'before'
         ? (targetEventCard.dataset.prevAfterEventId || '')
         : (targetEventCard.dataset.eventId || '');
-      const slotEl = rootContainer.querySelector(
+      const timelineRoot = targetTimeline || rootContainer;
+      const slotEl = timelineRoot?.querySelector(
         `.v2-timeline-slot[data-bucket="${CSS.escape(bucket)}"][data-after-event-id="${CSS.escape(afterEventId)}"]`,
       );
       if (slotEl) {
@@ -4184,6 +4296,7 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
           updateBucket: slotEl.dataset.grouped === '1',
           targetCardId: null,
           position: pos === 'before' ? 'end' : 'start',
+          dateKey: targetTimeline?.dataset.date || selectedPlannerDateKey,
         };
         if (hoveredBucketEl) {
           hoveredBucketEl.classList.remove('is-drop-target');
@@ -4194,20 +4307,40 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
       }
     }
 
-    const dropEl = target?.closest?.('.timeline-bucket, .week-day-cell, .calendar-day, .source-filter-pill[data-target-list]');
+    const dropEl = target?.closest?.('.v2-timeline-slot, .timeline-bucket, .week-day-cell, .calendar-day, .source-filter-pill[data-target-list], .wb-category-block, .wb-new-cat-dropzone');
     if (hoveredBucketEl && hoveredBucketEl !== dropEl) {
       hoveredBucketEl.classList.remove('is-drop-target');
       clearSpringLoad();
     }
-    if (dropEl && (dropEl.matches('.week-day-cell, .calendar-day, .source-filter-pill[data-target-list]') || (rootContainer && rootContainer.contains(dropEl)))) {
+    if (dropEl && (dropEl.matches('.week-day-cell, .calendar-day, .source-filter-pill[data-target-list], .wb-category-block, .wb-new-cat-dropzone')
+      || (rootContainer && rootContainer.contains(dropEl)) || (targetTimeline && targetTimeline.contains(dropEl)))) {
       hoveredBucketEl = dropEl;
       hoveredBucketEl.classList.add('is-drop-target');
-      if (dropEl.matches('.week-day-cell')) {
+      if (dropEl.matches('.v2-timeline-slot')) {
+        hoveredDropIntent = {
+          kind: 'slot', slotEl: dropEl,
+          bucket: dropEl.dataset.bucket || 'unassigned',
+          afterEventId: dropEl.dataset.afterEventId || '',
+          updateBucket: dropEl.dataset.grouped === '1',
+          targetCardId: null, position: 'end',
+          dateKey: targetTimeline?.dataset.date || selectedPlannerDateKey,
+        };
+        clearSpringLoad();
+      } else if (dropEl.matches('.week-day-cell')) {
         scheduleSpringLoad(dropEl, dropEl.dataset.date, 'today');
       } else if (dropEl.matches('.calendar-day')) {
         scheduleSpringLoad(dropEl, dropEl.dataset.date, 'calendar');
+      } else if (dropEl.matches('.wb-new-cat-dropzone')) {
+        clearSpringLoad();
+        if (categoryDropTaskId !== taskId) {
+          window.clearTimeout(categoryDropTimer);
+          categoryDropTaskId = taskId;
+          categoryDropTimer = window.setTimeout(() => openPlannerCategoryDialog(taskId), 600);
+        }
       } else {
         clearSpringLoad();
+        window.clearTimeout(categoryDropTimer);
+        categoryDropTaskId = null;
       }
     } else {
       hoveredBucketEl = null;
@@ -4221,9 +4354,12 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
     const dropList = hoveredBucketEl?.dataset?.targetList || null;
     const dropDate = hoveredBucketEl?.dataset?.date || null;
     const dropBucket = hoveredBucketEl?.dataset?.bucket || null;
-    const activeTargetDate = rootContainer?.id === 'calendar-day-timeline'
+    const bucketDropDate = hoveredBucketEl?.closest?.('.day-buckets-timeline')?.dataset?.date || null;
+    const dropCategoryId = hoveredBucketEl?.dataset?.categoryId || null;
+    const dropNewCategory = hoveredBucketEl?.matches('.wb-new-cat-dropzone') || false;
+    const activeTargetDate = dropIntent?.dateKey || bucketDropDate || (rootContainer?.id === 'calendar-day-timeline'
       ? (selectedDateKey || dateKey)
-      : (selectedPlannerDateKey || dateKey);
+      : (selectedPlannerDateKey || dateKey));
     const wasDragging = isLongDragging;
     cleanupDrag();
     if (wasDragging) {
@@ -4245,6 +4381,11 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
         void moveTaskToList(taskId, dropList);
       } else if (dropDate) {
         void moveTaskToDateKeepBucket(taskId, dropDate);
+      } else if (dropCategoryId) {
+        const category = plannerCategories.find((item) => item.id === dropCategoryId);
+        if (category) void createPlannerGroupFromTask(taskId, category);
+      } else if (dropNewCategory) {
+        openPlannerCategoryDialog(taskId);
       } else if (dropBucket && activeTargetDate) {
         void dropTaskIntoBucket(taskId, dropBucket, activeTargetDate);
       }
@@ -4254,13 +4395,16 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
   card.addEventListener('pointercancel', cleanupDrag);
 }
 
-function buildV2TaskCard(task, { readOnly = false, dateKey = null, showPlanToday = false, showSource = false } = {}) {
+function buildV2TaskCard(task, {
+  readOnly = false, dateKey = null, showPlanToday = false, showSource = false,
+  draggable = false, showPlannedDate = false, showLinkedCategory = false,
+} = {}) {
   const card = document.createElement('article');
   card.className = 'v2-task-card';
   card.dataset.id = task.id;
 
   const isDone = task.status === 'done';
-  const isDraggableCard = !readOnly && (Boolean(dateKey) || Boolean(showPlanToday));
+  const isDraggableCard = !readOnly && (Boolean(dateKey) || Boolean(showPlanToday) || Boolean(draggable));
   if (isDraggableCard) {
     card.draggable = true;
     card.addEventListener('dragstart', (e) => {
@@ -4279,7 +4423,7 @@ function buildV2TaskCard(task, { readOnly = false, dateKey = null, showPlanToday
   if (!readOnly) {
     card.title = dateKey
       ? '點擊開啟編輯，按住可拖移時段或跨日'
-      : '點擊開啟編輯，按住可拖移至上方分類標籤';
+      : '點擊開啟編輯，按住可拖移至月曆、時間線或分類';
     card.addEventListener('click', (e) => {
       if (e.target.closest('button, input, a')) return;
       if (Date.now() - lastV2DragEndMs < 250) return;
@@ -4309,46 +4453,64 @@ function buildV2TaskCard(task, { readOnly = false, dateKey = null, showPlanToday
   title.textContent = task.name;
   titleRow.append(title);
 
-  if (task.reminderTime) {
-    const timePill = document.createElement('span');
-    timePill.className = 'v2-time-pill';
-    timePill.textContent = task.reminderTime;
-    titleRow.append(timePill);
-  }
-  copy.append(titleRow);
-
-  const metaRow = document.createElement('div');
-  metaRow.className = 'v2-task-meta';
-  if (showSource && task.externalListName) {
+  if (showSource && (task.externalListName || 'Daily')) {
     const srcPill = document.createElement('span');
-    srcPill.className = `v2-source-pill ${sourceBadgeClass(task.externalListName)}`;
-    srcPill.textContent = task.externalListName;
-    metaRow.append(srcPill);
+    const sourceName = task.externalListName || 'Daily';
+    srcPill.className = `v2-source-pill ${sourceBadgeClass(sourceName)}`;
+    srcPill.textContent = sourceName;
+    titleRow.append(srcPill);
   }
   if (task.dueDate) {
     const cd = formatDueCountdown(task.dueDate);
     if (cd) {
       const duePill = document.createElement('span');
       duePill.className = `v2-due-pill${cd.urgent ? '' : ' is-safe'}`;
-      duePill.textContent = cd.text;
-      metaRow.append(duePill);
+      duePill.textContent = `${task.dueDate.slice(5).split('-').map(Number).join('/')} 截止`;
+      duePill.title = cd.text;
+      titleRow.append(duePill);
+    }
+  }
+  if (task.reminderTime) {
+    const timePill = document.createElement('span');
+    timePill.className = 'v2-time-pill';
+    timePill.textContent = task.reminderTime;
+    titleRow.append(timePill);
+  }
+  if (Number.isFinite(task.estimatedMinutes) && task.estimatedMinutes > 0) {
+    const estimatePill = document.createElement('span');
+    estimatePill.className = 'v2-time-pill v2-estimate-pill';
+    estimatePill.textContent = `${task.estimatedMinutes} 分`;
+    titleRow.append(estimatePill);
+  }
+  if (showPlannedDate && task.plannedDate) {
+    const plannedPill = document.createElement('span');
+    plannedPill.className = 'v2-planned-pill';
+    plannedPill.textContent = task.plannedDate.slice(5).split('-').map(Number).join('/');
+    plannedPill.title = `安排日期：${task.plannedDate}`;
+    titleRow.append(plannedPill);
+  }
+  if (showLinkedCategory) {
+    const group = plannerGroupsForTask(task.id)[0];
+    const categoryName = group ? plannerCategoryName(group.categoryId) : '';
+    if (categoryName) {
+      const categoryPill = document.createElement('span');
+      categoryPill.className = 'v2-planned-pill is-category';
+      categoryPill.textContent = categoryName;
+      titleRow.append(categoryPill);
     }
   }
   const metaParts = [];
-  if (Number.isFinite(task.estimatedMinutes) && task.estimatedMinutes > 0) {
-    metaParts.push(`估時 ${task.estimatedMinutes}m`);
-  }
   if (task.importance && task.importance !== 'none' && importanceLabels[task.importance]) {
     metaParts.push(`${importanceLabels[task.importance]}重要`);
   }
   if (task.note) metaParts.push(task.note);
   if (metaParts.length) {
     const metaText = document.createElement('span');
-    metaText.className = 'v2-meta-text';
-    metaText.textContent = metaParts.join(' · ');
-    metaRow.append(metaText);
+    metaText.className = 'v2-meta-text v2-inline-note';
+    metaText.textContent = metaParts.join('、');
+    titleRow.append(metaText);
   }
-  if (metaRow.children.length) copy.append(metaRow);
+  copy.append(titleRow);
 
   const actions = document.createElement('div');
   actions.className = 'v2-card-actions';
@@ -4359,6 +4521,19 @@ function buildV2TaskCard(task, { readOnly = false, dateKey = null, showPlanToday
     planBtn.textContent = '排入今日';
     planBtn.addEventListener('click', () => { void moveTaskToDate(task, taipeiDateKey()); });
     actions.append(planBtn);
+  }
+  if (!readOnly) {
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'v2-card-icon-action';
+    editBtn.textContent = '✎';
+    editBtn.title = '編輯待辦';
+    editBtn.setAttribute('aria-label', `編輯「${task.name}」`);
+    editBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openTaskEditor(task);
+    });
+    actions.append(editBtn);
   }
 
   card.append(checkBtn, copy);
@@ -4551,6 +4726,7 @@ syncCalendarBucketModeUi();
 
 function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsList = [], readOnly = false, showNowLine = false, grouped = true } = {}) {
   if (!container) return;
+  container.dataset.date = dateKey;
   container.replaceChildren();
   const showSource = hasPersonalReminderSources();
   const activePeriod = showNowLine ? currentPeriodBucketId() : null;
@@ -4979,7 +5155,696 @@ function renderCalendarDayTimeline() {
   });
 }
 
+function categoryOrder(categoryId) {
+  return plannerGroups.filter((group) => group.categoryId === categoryId).length;
+}
+
+async function createPlannerGroupFromTask(taskId, category) {
+  if (!currentUser || !taskId || !category) return;
+  const task = tasks.find((item) => item.id === taskId);
+  if (!task) return;
+  if (plannerGroups.some((group) => group.linkedTaskId === task.id && group.categoryId === category.id)) return;
+  try {
+    await addDoc(plannerGroupCollection(), {
+      categoryId: category.id,
+      title: task.name,
+      dueDate: task.dueDate || task.plannedDate || '',
+      color: category.color || '#a78bfa',
+      linkedTaskId: task.id,
+      order: categoryOrder(category.id),
+      status: task.status || 'pending',
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.error('加入分類失敗：', error.code || error.message);
+  }
+}
+
+async function createPlannerSubtask(group, name) {
+  if (!currentUser || !group || !name.trim()) return;
+  try {
+    const siblingTasks = tasks.filter((task) => task.isSubtask && task.parentGroupId === group.id);
+    await addDoc(userCollection('tasks'), {
+      name: name.trim(),
+      status: 'pending',
+      isSubtask: true,
+      parentGroupId: group.id,
+      parentCategoryId: group.categoryId,
+      plannedDate: '',
+      dueDate: '',
+      timeBucket: 'unassigned',
+      order: siblingTasks.length,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.error('新增子項目失敗：', error.code || error.message);
+  }
+}
+
+async function togglePlannerGroup(group) {
+  if (!currentUser || !group) return;
+  const linkedTask = tasks.find((task) => task.id === group.linkedTaskId);
+  const completing = linkedTask ? linkedTask.status !== 'done' : group.status !== 'done';
+  try {
+    await updateDoc(doc(db, 'users', currentUser.uid, 'plannerGroups', group.id), {
+      status: completing ? 'done' : 'pending', updatedAt: serverTimestamp(),
+    });
+    if (linkedTask) {
+      if (completing) await saveTaskStatus(linkedTask, 'done', linkedTask.plannedDate ? 'today' : 'inbox');
+      else await undoTaskCompletion(linkedTask);
+    }
+  } catch (error) {
+    console.error('更新分類項目狀態失敗：', error.code || error.message);
+  }
+}
+
+function applyPlannerCategoriesCollapsed(collapsed) {
+  const column = document.querySelector('#wb-col-cats');
+  const list = document.querySelector('#wb-categories-list');
+  const dropzone = document.querySelector('#wb-new-cat-dropzone');
+  const button = document.querySelector('#wb-cats-toggle');
+  column?.classList.toggle('is-collapsed', collapsed);
+  if (list) list.hidden = collapsed;
+  if (dropzone) dropzone.hidden = collapsed;
+  if (button) {
+    button.textContent = collapsed ? '顯示分類' : '隱藏分類';
+    button.setAttribute('aria-expanded', String(!collapsed));
+  }
+}
+
+function renderPlannerCategories() {
+  const list = document.querySelector('#wb-categories-list');
+  const dropzone = document.querySelector('#wb-new-cat-dropzone');
+  if (!list) return;
+  list.replaceChildren();
+  plannerCategories.forEach((category) => {
+    const section = document.createElement('section');
+    section.className = 'wb-category-block';
+    section.dataset.categoryId = category.id;
+    section.style.setProperty('--cat-color', category.color || '#a78bfa');
+    section.addEventListener('dragover', (event) => {
+      if (!draggedTaskIdV2) return;
+      event.preventDefault();
+      section.classList.add('is-drop-target');
+    });
+    section.addEventListener('dragleave', (event) => {
+      if (!section.contains(event.relatedTarget)) section.classList.remove('is-drop-target');
+    });
+    section.addEventListener('drop', (event) => {
+      event.preventDefault();
+      section.classList.remove('is-drop-target');
+      const taskId = draggedTaskIdV2 || event.dataTransfer?.getData('text/plain');
+      if (taskId) void createPlannerGroupFromTask(taskId, category);
+    });
+
+    const head = document.createElement('header');
+    head.className = 'wb-category-head';
+    const title = document.createElement('h4');
+    title.textContent = category.name;
+    const count = document.createElement('span');
+    const groups = plannerGroups.filter((group) => group.categoryId === category.id);
+    count.className = 'wb-category-count';
+    count.textContent = String(groups.length);
+    head.append(title, count);
+    section.append(head);
+
+    if (!groups.length) {
+      const hint = document.createElement('p');
+      hint.className = 'wb-category-hint';
+      hint.textContent = '將雜事拖到這裡，建立分類項目';
+      section.append(hint);
+    }
+
+    groups.forEach((group) => {
+      const row = document.createElement('article');
+      row.className = 'wb-group';
+      row.style.setProperty('--cat-color', group.color || category.color || '#a78bfa');
+      const linkedTask = tasks.find((task) => task.id === group.linkedTaskId);
+      const isDone = linkedTask ? linkedTask.status === 'done' : group.status === 'done';
+      const check = document.createElement('button');
+      check.type = 'button';
+      check.className = `wb-group-check${isDone ? ' is-done' : ''}`;
+      check.textContent = isDone ? '✓' : '';
+      check.setAttribute('aria-label', isDone ? `復原「${group.title}」` : `完成「${group.title}」`);
+      check.addEventListener('click', () => { void togglePlannerGroup(group); });
+      const expand = document.createElement('button');
+      expand.type = 'button';
+      expand.className = 'wb-group-title';
+      expand.textContent = group.title || '未命名項目';
+      expand.setAttribute('aria-expanded', 'false');
+      const unlink = document.createElement('button');
+      unlink.type = 'button';
+      unlink.className = 'wb-group-unlink';
+      unlink.textContent = '解除';
+      unlink.title = '移除此分類項目；原待辦會保留';
+      unlink.addEventListener('click', async () => {
+        try { await deleteDoc(doc(db, 'users', currentUser.uid, 'plannerGroups', group.id)); }
+        catch (error) { console.error('移除分類項目失敗：', error.code || error.message); }
+      });
+      row.append(check, expand, unlink);
+
+      const children = document.createElement('div');
+      children.className = 'wb-subtasks';
+      children.hidden = true;
+      const subtasks = tasks.filter((task) => task.isSubtask && task.parentGroupId === group.id)
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || getCreatedTime(a) - getCreatedTime(b));
+      subtasks.forEach((task) => {
+        const card = buildV2TaskCard(task, { draggable: true, showSource: false });
+        card.classList.add('wb-subtask-card');
+        attachMobileLongPressDrag(card, task.id, null, section);
+        children.append(card);
+      });
+      const quickForm = document.createElement('form');
+      quickForm.className = 'wb-subtask-form';
+      const quickInput = document.createElement('input');
+      quickInput.maxLength = 120;
+      quickInput.placeholder = '新增子項目…';
+      quickInput.setAttribute('aria-label', `在「${group.title}」新增子項目`);
+      const quickButton = document.createElement('button');
+      quickButton.type = 'submit';
+      quickButton.textContent = '＋';
+      quickButton.setAttribute('aria-label', '新增子項目');
+      quickForm.append(quickInput, quickButton);
+      quickForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const name = quickInput.value.trim();
+        if (!name) return;
+        void createPlannerSubtask(group, name);
+        quickInput.value = '';
+      });
+      children.append(quickForm);
+      expand.addEventListener('click', () => {
+        const expanded = expand.getAttribute('aria-expanded') !== 'true';
+        expand.setAttribute('aria-expanded', String(expanded));
+        children.hidden = !expanded;
+        expand.classList.toggle('is-expanded', expanded);
+      });
+      section.append(row, children);
+    });
+    list.append(section);
+  });
+  if (dropzone && !dropzone.dataset.bound) {
+    dropzone.dataset.bound = 'true';
+    dropzone.addEventListener('dragover', (event) => {
+      if (!draggedTaskIdV2) return;
+      event.preventDefault();
+      dropzone.classList.add('is-drop-target');
+      const taskId = draggedTaskIdV2;
+      if (categoryDropTaskId !== taskId) {
+        window.clearTimeout(categoryDropTimer);
+        categoryDropTaskId = taskId;
+        categoryDropTimer = window.setTimeout(() => {
+          openPlannerCategoryDialog(taskId);
+        }, 600);
+      }
+    });
+    dropzone.addEventListener('dragleave', (event) => {
+      if (dropzone.contains(event.relatedTarget)) return;
+      dropzone.classList.remove('is-drop-target');
+      window.clearTimeout(categoryDropTimer);
+      categoryDropTaskId = null;
+    });
+    dropzone.addEventListener('drop', (event) => {
+      event.preventDefault();
+      dropzone.classList.remove('is-drop-target');
+      window.clearTimeout(categoryDropTimer);
+      const taskId = draggedTaskIdV2 || event.dataTransfer?.getData('text/plain');
+      categoryDropTaskId = null;
+      if (taskId) openPlannerCategoryDialog(taskId);
+    });
+  }
+}
+
+function openPlannerCategoryDialog(taskId) {
+  const dialog = document.querySelector('#wb-category-dialog');
+  const input = document.querySelector('#wb-category-name');
+  const task = tasks.find((item) => item.id === taskId);
+  if (!dialog || !input || !task) return;
+  categoryDialogTaskId = taskId;
+  input.value = task.name;
+  selectedPlannerCategoryColor = '#a78bfa';
+  document.querySelectorAll('[data-category-color]').forEach((button) => {
+    button.classList.toggle('is-selected', button.dataset.categoryColor === selectedPlannerCategoryColor);
+  });
+  if (!dialog.open) dialog.showModal();
+  input.focus();
+  input.select();
+}
+
+function renderMiscWorkbench() {
+  const list = document.querySelector('#wb-misc-list');
+  const filters = document.querySelector('#wb-source-filters');
+  const empty = document.querySelector('#wb-misc-empty');
+  if (!list || !filters) return;
+  const allTasks = tasks.filter((task) => !task.isSubtask);
+  const presentSources = [...new Set(allTasks.map((task) => task.externalListName).filter(Boolean))];
+  const hasPersonal = hasPersonalReminderSources();
+  const filterDefs = hasPersonal
+    ? [{ id: 'all', label: '全部' }, ...[...new Set(['Daily', '學校行程', '工作', 'Reminders', ...presentSources])]
+      .map((source) => ({ id: source, label: source }))]
+    : [{ id: 'all', label: '全部' }, { id: 'unplanned', label: '未排期' }, { id: 'planned', label: '已排期' }];
+  if (!filterDefs.some((item) => item.id === activeMiscFilter)) activeMiscFilter = 'all';
+  filters.replaceChildren(...filterDefs.map((item) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `wb-filter-pill${activeMiscFilter === item.id ? ' is-active' : ''}`;
+    button.textContent = item.label;
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-selected', String(activeMiscFilter === item.id));
+    button.addEventListener('click', () => { activeMiscFilter = item.id; renderMiscWorkbench(); });
+    return button;
+  }));
+  const filtered = allTasks.filter((task) => {
+    if (activeMiscFilter === 'all') return true;
+    if (activeMiscFilter === 'unplanned') return !task.plannedDate;
+    if (activeMiscFilter === 'planned') return Boolean(task.plannedDate);
+    return (task.externalListName || 'Daily') === activeMiscFilter;
+  }).sort((a, b) => {
+    const aDate = a.plannedDate || '9999-99-99';
+    const bDate = b.plannedDate || '9999-99-99';
+    return aDate.localeCompare(bDate) || getCreatedTime(b) - getCreatedTime(a);
+  });
+  list.replaceChildren();
+  filtered.forEach((task) => {
+    const card = buildV2TaskCard(task, {
+      draggable: true, showSource: true, showPlannedDate: true, showLinkedCategory: true,
+    });
+    card.classList.add('wb-misc-card');
+    attachMobileLongPressDrag(card, task.id, null, list);
+    list.append(card);
+  });
+  empty.hidden = filtered.length > 0;
+}
+
+document.querySelector('#wb-misc-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const input = document.querySelector('#wb-misc-input');
+  const name = input?.value.trim();
+  if (!currentUser || !name) return;
+  try {
+    await addDoc(userCollection('tasks'), {
+      name, status: 'pending', plannedDate: '', dueDate: '', timeBucket: 'unassigned',
+      externalListName: 'Daily', createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    input.value = '';
+  } catch (error) {
+    console.error('新增雜事失敗：', error.code || error.message);
+  }
+});
+
+document.querySelector('#wb-cats-toggle')?.addEventListener('click', () => {
+  const next = !document.querySelector('#wb-col-cats')?.classList.contains('is-collapsed');
+  applyPlannerCategoriesCollapsed(next);
+  try { window.localStorage.setItem('dailyPlannerCategoriesCollapsed', next ? '1' : '0'); } catch { /* 忽略儲存限制 */ }
+});
+(() => {
+  let collapsed = false;
+  try { collapsed = window.localStorage.getItem('dailyPlannerCategoriesCollapsed') === '1'; } catch { collapsed = false; }
+  applyPlannerCategoriesCollapsed(collapsed);
+})();
+
+document.querySelectorAll('[data-category-color]').forEach((button) => {
+  button.addEventListener('click', () => {
+    selectedPlannerCategoryColor = button.dataset.categoryColor;
+    document.querySelectorAll('[data-category-color]').forEach((item) => item.classList.toggle('is-selected', item === button));
+  });
+});
+document.querySelector('#wb-category-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!currentUser) return;
+  const input = document.querySelector('#wb-category-name');
+  const name = input?.value.trim();
+  const task = tasks.find((item) => item.id === categoryDialogTaskId);
+  if (!name || !task) return;
+  const feedback = document.querySelector('#wb-category-feedback');
+  try {
+    const categoryRef = await addDoc(plannerCategoryCollection(), {
+      name, color: selectedPlannerCategoryColor, order: plannerCategories.length,
+      isSystem: false, createdAt: serverTimestamp(),
+    });
+    await addDoc(plannerGroupCollection(), {
+      categoryId: categoryRef.id, title: task.name,
+      dueDate: task.dueDate || task.plannedDate || '', color: selectedPlannerCategoryColor,
+      linkedTaskId: task.id, order: 0, status: task.status || 'pending', createdAt: serverTimestamp(),
+    });
+    document.querySelector('#wb-category-dialog')?.close();
+    categoryDialogTaskId = null;
+  } catch (error) {
+    if (feedback) feedback.textContent = '建立失敗，請確認連線後重試。';
+    console.error('建立新分類失敗：', error.code || error.message);
+  }
+});
+document.querySelectorAll('[data-close-category], #wb-category-cancel').forEach((button) => {
+  button.addEventListener('click', () => document.querySelector('#wb-category-dialog')?.close());
+});
+
+function setWorkbenchDrawer(name, open) {
+  const column = document.querySelector(name === 'cats' ? '#wb-col-cats' : '#wb-col-misc');
+  const button = document.querySelector(`[data-wb-drawer="${name}"]`);
+  column?.classList.toggle('is-mobile-open', open);
+  button?.setAttribute('aria-expanded', String(open));
+  if (open) {
+    const other = name === 'cats' ? 'misc' : 'cats';
+    document.querySelector(other === 'cats' ? '#wb-col-cats' : '#wb-col-misc')?.classList.remove('is-mobile-open');
+    document.querySelector(`[data-wb-drawer="${other}"]`)?.setAttribute('aria-expanded', 'false');
+  }
+}
+document.querySelectorAll('[data-wb-drawer]').forEach((button) => {
+  button.addEventListener('click', () => setWorkbenchDrawer(button.dataset.wbDrawer, button.getAttribute('aria-expanded') !== 'true'));
+});
+
+function closeFloatingDrawer(name) {
+  const drawer = document.querySelector(name === 'wb' ? '#wb-float-drawer' : '#gemini-float-drawer');
+  const button = document.querySelector(name === 'wb' ? '#wb-float-toggle-btn' : '#gemini-float-toggle-btn');
+  if (drawer) drawer.hidden = true;
+  button?.setAttribute('aria-expanded', 'false');
+}
+
+function openFloatingDrawer(name) {
+  if (!currentUser) return;
+  const drawer = document.querySelector(name === 'wb' ? '#wb-float-drawer' : '#gemini-float-drawer');
+  const other = name === 'wb' ? 'gemini' : 'wb';
+  const button = document.querySelector(name === 'wb' ? '#wb-float-toggle-btn' : '#gemini-float-toggle-btn');
+  closeFloatingDrawer(other);
+  if (drawer) drawer.hidden = false;
+  button?.setAttribute('aria-expanded', 'true');
+  if (name === 'wb') {
+    void loadWhiteboard();
+    if (whiteboardMode === 'draw') requestAnimationFrame(resizeWhiteboardCanvas);
+  } else {
+    void loadFloatingGeminiHistory();
+    document.querySelector('#gemini-float-input')?.focus();
+  }
+}
+
+document.querySelector('#wb-float-toggle-btn')?.addEventListener('click', () => {
+  if (document.querySelector('#wb-float-drawer')?.hidden) openFloatingDrawer('wb'); else closeFloatingDrawer('wb');
+});
+document.querySelector('#gemini-float-toggle-btn')?.addEventListener('click', () => {
+  if (document.querySelector('#gemini-float-drawer')?.hidden) openFloatingDrawer('gemini'); else closeFloatingDrawer('gemini');
+});
+document.querySelectorAll('[data-close-float]').forEach((button) => {
+  button.addEventListener('click', () => closeFloatingDrawer(button.dataset.closeFloat));
+});
+
+function whiteboardCanvas() { return document.querySelector('#wb-canvas'); }
+
+function redrawWhiteboard() {
+  const canvas = whiteboardCanvas();
+  const context = canvas?.getContext('2d');
+  if (!canvas || !context) return;
+  const bounds = canvas.getBoundingClientRect();
+  const ratio = window.devicePixelRatio || 1;
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.clearRect(0, 0, bounds.width, bounds.height);
+  whiteboardStrokes.forEach((stroke) => {
+    if (!stroke.points?.length) return;
+    context.save();
+    context.globalCompositeOperation = stroke.color === 'erase' ? 'destination-out' : 'source-over';
+    context.strokeStyle = stroke.color === 'erase' ? '#000' : stroke.color;
+    context.lineWidth = stroke.size || 4;
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+    context.beginPath();
+    stroke.points.forEach((point, index) => {
+      const x = point.x * bounds.width;
+      const y = point.y * bounds.height;
+      if (index === 0) context.moveTo(x, y); else context.lineTo(x, y);
+    });
+    context.stroke();
+    context.restore();
+  });
+}
+
+function resizeWhiteboardCanvas() {
+  const canvas = whiteboardCanvas();
+  if (!canvas) return;
+  const bounds = canvas.getBoundingClientRect();
+  if (!bounds.width || !bounds.height) return;
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.round(bounds.width * ratio);
+  canvas.height = Math.round(bounds.height * ratio);
+  redrawWhiteboard();
+}
+
+function setWhiteboardMode(mode) {
+  whiteboardMode = mode === 'draw' ? 'draw' : 'text';
+  document.querySelectorAll('[data-wb-mode]').forEach((button) => {
+    const active = button.dataset.wbMode === whiteboardMode;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-selected', String(active));
+  });
+  document.querySelectorAll('[data-wb-pane]').forEach((pane) => { pane.hidden = pane.dataset.wbPane !== whiteboardMode; });
+  if (whiteboardMode === 'draw') requestAnimationFrame(resizeWhiteboardCanvas);
+  scheduleWhiteboardSave();
+}
+document.querySelectorAll('[data-wb-mode]').forEach((button) => button.addEventListener('click', () => setWhiteboardMode(button.dataset.wbMode)));
+
+async function loadWhiteboard() {
+  if (!currentUser || whiteboardLoadedUid === currentUser.uid) return;
+  const uid = currentUser.uid;
+  try {
+    const snapshot = await getDoc(doc(db, 'users', uid, 'notes', 'mainWhiteboard'));
+    if (currentUser?.uid !== uid) return;
+    const data = snapshot.exists() ? snapshot.data() : {};
+    whiteboardMode = data.mode === 'draw' ? 'draw' : 'text';
+    document.querySelector('#wb-note-text').value = typeof data.text === 'string' ? data.text : '';
+    whiteboardStrokes = Array.isArray(data.strokes) ? data.strokes.map((stroke) => ({
+      color: stroke.color || '#f3eff0', size: Number(stroke.size) || 4,
+      points: Array.isArray(stroke.points) ? stroke.points.filter((point) => point && typeof point.x === 'number' && typeof point.y === 'number')
+        .map((point) => ({ x: point.x, y: point.y })) : [],
+    })) : [];
+    whiteboardLoadedUid = uid;
+    setWhiteboardMode(whiteboardMode);
+    redrawWhiteboard();
+    document.querySelector('#wb-save-status').textContent = '';
+  } catch (error) {
+    document.querySelector('#wb-save-status').textContent = '無法載入筆記，請稍後重試。';
+    console.error('載入白板筆記失敗：', error.code || error.message);
+  }
+}
+
+async function saveWhiteboard() {
+  if (!currentUser || whiteboardLoadedUid !== currentUser.uid) return;
+  const uid = currentUser.uid;
+  const data = {
+    mode: whiteboardMode,
+    text: document.querySelector('#wb-note-text')?.value || '',
+    strokes: whiteboardStrokes.map((stroke) => ({
+      color: stroke.color, size: stroke.size,
+      points: stroke.points.map((point) => ({ x: point.x, y: point.y })),
+    })),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'users', uid, 'notes', 'mainWhiteboard'), data, { merge: true });
+    if (currentUser?.uid === uid) document.querySelector('#wb-save-status').textContent = '已儲存';
+  } catch (error) {
+    document.querySelector('#wb-save-status').textContent = '儲存失敗，請確認連線。';
+    console.error('儲存白板筆記失敗：', error.code || error.message);
+  }
+}
+
+function scheduleWhiteboardSave() {
+  window.clearTimeout(whiteboardSaveTimer);
+  whiteboardSaveTimer = window.setTimeout(() => { void saveWhiteboard(); }, 700);
+}
+document.querySelector('#wb-note-text')?.addEventListener('input', () => {
+  window.clearTimeout(whiteboardTextSaveTimer);
+  whiteboardTextSaveTimer = window.setTimeout(scheduleWhiteboardSave, 500);
+});
+document.querySelector('#wb-note-text')?.addEventListener('blur', () => { void saveWhiteboard(); });
+document.querySelector('#wb-note-save')?.addEventListener('click', () => { void saveWhiteboard(); });
+document.querySelectorAll('[data-note-insert]').forEach((button) => button.addEventListener('click', () => {
+  const textarea = document.querySelector('#wb-note-text');
+  if (!textarea) return;
+  textarea.setRangeText(button.dataset.noteInsert, textarea.selectionStart, textarea.selectionEnd, 'end');
+  textarea.focus();
+  textarea.dispatchEvent(new Event('input', { bubbles: true }));
+}));
+document.querySelectorAll('[data-pen-color]').forEach((button) => {
+  button.style.setProperty('--pen-color', button.dataset.penColor);
+  button.addEventListener('click', () => {
+    whiteboardPenColor = button.dataset.penColor;
+    whiteboardEraserActive = false;
+    document.querySelector('#wb-eraser').setAttribute('aria-pressed', 'false');
+    document.querySelectorAll('[data-pen-color]').forEach((item) => item.classList.toggle('is-active', item === button));
+  });
+});
+document.querySelector('#wb-eraser')?.addEventListener('click', (event) => {
+  whiteboardEraserActive = !whiteboardEraserActive;
+  event.currentTarget.setAttribute('aria-pressed', String(whiteboardEraserActive));
+});
+document.querySelector('#wb-undo')?.addEventListener('click', () => { whiteboardStrokes.pop(); redrawWhiteboard(); scheduleWhiteboardSave(); });
+document.querySelector('#wb-clear')?.addEventListener('click', () => { whiteboardStrokes = []; redrawWhiteboard(); scheduleWhiteboardSave(); });
+document.querySelector('#wb-canvas-save')?.addEventListener('click', () => { void saveWhiteboard(); });
+whiteboardCanvas()?.addEventListener('pointerdown', (event) => {
+  const canvas = whiteboardCanvas();
+  const bounds = canvas.getBoundingClientRect();
+  whiteboardCurrentStroke = {
+    color: whiteboardEraserActive ? 'erase' : whiteboardPenColor,
+    size: Number(document.querySelector('#wb-pen-size')?.value) || 4,
+    points: [{ x: Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)), y: Math.min(1, Math.max(0, (event.clientY - bounds.top) / bounds.height)) }],
+  };
+  whiteboardStrokes.push(whiteboardCurrentStroke);
+  canvas.setPointerCapture(event.pointerId);
+  redrawWhiteboard();
+});
+whiteboardCanvas()?.addEventListener('pointermove', (event) => {
+  if (!whiteboardCurrentStroke) return;
+  const bounds = whiteboardCanvas().getBoundingClientRect();
+  whiteboardCurrentStroke.points.push({ x: Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)), y: Math.min(1, Math.max(0, (event.clientY - bounds.top) / bounds.height)) });
+  redrawWhiteboard();
+});
+['pointerup', 'pointercancel'].forEach((type) => whiteboardCanvas()?.addEventListener(type, () => {
+  if (!whiteboardCurrentStroke) return;
+  whiteboardCurrentStroke = null;
+  scheduleWhiteboardSave();
+}));
+window.addEventListener('resize', resizeWhiteboardCanvas);
+window.addEventListener('pagehide', () => { if (currentUser && whiteboardLoadedUid === currentUser.uid) void saveWhiteboard(); });
+
 // --- 5. Inbox View v2 (Source Filter + Countdown + Multi-Account Auto-Hide) ---
+function renderFormattedGeminiMessage(text) {
+  const content = document.createElement('div');
+  content.className = 'gemini-message-content';
+  let list = null;
+  const appendInline = (parent, line) => {
+    line.split(/(\*\*[^*]+\*\*)/g).forEach((part) => {
+      if (part.startsWith('**') && part.endsWith('**')) {
+        const strong = document.createElement('strong');
+        strong.textContent = part.slice(2, -2);
+        parent.append(strong);
+      } else parent.append(document.createTextNode(part));
+    });
+  };
+  String(text || '').split('\n').forEach((line) => {
+    const bullet = /^\s*[-•*]\s+(.+)$/.exec(line);
+    if (bullet) {
+      if (!list) { list = document.createElement('ul'); content.append(list); }
+      const item = document.createElement('li');
+      appendInline(item, bullet[1]);
+      list.append(item);
+      return;
+    }
+    list = null;
+    const paragraph = document.createElement('p');
+    if (line) appendInline(paragraph, line); else paragraph.className = 'is-spacer';
+    content.append(paragraph);
+  });
+  return content;
+}
+
+function renderFloatingGeminiHistory() {
+  const container = document.querySelector('#gemini-float-messages');
+  if (!container) return;
+  container.replaceChildren();
+  if (!floatingGeminiHistory.length) {
+    const welcome = document.createElement('p');
+    welcome.className = 'gemini-float-welcome';
+    welcome.textContent = '我已參考目前選擇日期的行程、待辦與考試分類。你可以詢問安排或拆解任務。';
+    container.append(welcome);
+  }
+  floatingGeminiHistory.forEach((message) => {
+    const item = document.createElement('article');
+    item.className = `gemini-float-message is-${message.role}`;
+    item.append(renderFormattedGeminiMessage(message.text));
+    container.append(item);
+  });
+  if (floatingGeminiPending) {
+    const loading = document.createElement('p');
+    loading.className = 'gemini-float-loading';
+    loading.textContent = 'Gemini 正在整理…';
+    container.append(loading);
+  }
+  container.scrollTop = container.scrollHeight;
+}
+
+async function loadFloatingGeminiHistory() {
+  if (!currentUser) return;
+  try {
+    const saved = JSON.parse(window.sessionStorage.getItem(`dailyPlannerGemini-${currentUser.uid}`) || '[]');
+    floatingGeminiHistory = Array.isArray(saved) ? saved : [];
+  } catch { floatingGeminiHistory = []; }
+  renderFloatingGeminiHistory();
+}
+
+function saveFloatingGeminiHistory() {
+  if (!currentUser) return;
+  try { window.sessionStorage.setItem(`dailyPlannerGemini-${currentUser.uid}`, JSON.stringify(floatingGeminiHistory)); } catch { /* 忽略儲存限制 */ }
+}
+
+document.querySelectorAll('#gemini-float-starters button').forEach((button) => {
+  button.addEventListener('click', () => {
+    const input = document.querySelector('#gemini-float-input');
+    input.value = button.textContent;
+    input.focus();
+  });
+});
+document.querySelector('#gemini-float-clear')?.addEventListener('click', () => {
+  if (floatingGeminiPending) return;
+  floatingGeminiHistory = [];
+  saveFloatingGeminiHistory();
+  renderFloatingGeminiHistory();
+  document.querySelector('#gemini-float-status').textContent = '對話已清除。';
+});
+document.querySelector('#gemini-float-form')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!currentUser || floatingGeminiPending) return;
+  const input = document.querySelector('#gemini-float-input');
+  const text = input.value.trim();
+  if (!text) return;
+  floatingGeminiHistory.push({ role: 'user', text });
+  floatingGeminiHistory = floatingGeminiHistory.slice(-16);
+  saveFloatingGeminiHistory();
+  input.value = '';
+  floatingGeminiPending = true;
+  document.querySelector('#gemini-float-send').disabled = true;
+  document.querySelector('#gemini-float-clear').disabled = true;
+  document.querySelector('#gemini-float-status').textContent = '正在回覆…';
+  renderFloatingGeminiHistory();
+  const uid = currentUser.uid;
+  try {
+    const geminiChat = httpsCallable(functionsClient, 'geminiChat');
+    const context = {
+      dateKey: selectedPlannerDateKey,
+      events: eventsForDate(selectedPlannerDateKey).map((item) => ({
+        name: item.name, startTime: item.startTime, endTime: item.endTime,
+        allDay: item.allDay, category: item.category,
+      })),
+      tasks: getTasksForDate(selectedPlannerDateKey, true).map((task) => ({
+        name: task.name, status: task.status, reminderTime: task.reminderTime,
+        dueDate: task.dueDate, source: task.externalListName,
+      })),
+      exams: plannerGroups.map((group) => ({ title: group.title, examDate: group.dueDate })),
+    };
+    const result = await geminiChat({ messages: floatingGeminiHistory.slice(-16), context });
+    if (currentUser?.uid !== uid) return;
+    const reply = (typeof result.data === 'string' ? result.data : null)
+      || result.data?.reply || result.data?.text || result.data?.message || '目前沒有收到文字回覆。';
+    floatingGeminiHistory.push({ role: 'model', text: String(reply) });
+    floatingGeminiHistory = floatingGeminiHistory.slice(-16);
+    saveFloatingGeminiHistory();
+    document.querySelector('#gemini-float-status').textContent = '回覆完成。';
+  } catch (error) {
+    if (currentUser?.uid === uid) {
+      document.querySelector('#gemini-float-status').textContent = '無法取得回覆，請稍後重試。';
+      console.error('Gemini 對話失敗：', error.code || error.message);
+    }
+  } finally {
+    floatingGeminiPending = false;
+    document.querySelector('#gemini-float-send').disabled = false;
+    document.querySelector('#gemini-float-clear').disabled = false;
+    renderFloatingGeminiHistory();
+  }
+});
+document.querySelector('#gemini-float-input')?.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    document.querySelector('#gemini-float-form')?.requestSubmit();
+  }
+});
 function renderInboxV2(inboxTasks) {
   if (!inboxList) return;
   const showPersonal = hasPersonalReminderSources();
@@ -5077,7 +5942,7 @@ function renderInboxV2(inboxTasks) {
     const wrap = document.createElement('div');
     wrap.className = 'inbox-group-list';
     list.forEach((task) => {
-      const card = buildV2TaskCard(task, { showPlanToday: true, showSource: showPersonal });
+      const card = buildV2TaskCard(task, { showPlanToday: true, showSource: showPersonal, showPlannedDate: true });
       attachMobileLongPressDrag(card, task.id, null, inboxList);
       wrap.append(card);
     });
@@ -5115,15 +5980,16 @@ document.querySelector('#close-xp-history-dialog')?.addEventListener('click', ()
 xpHistoryDialog?.addEventListener('click', (e) => { if (e.target === xpHistoryDialog) xpHistoryDialog.close(); });
 
 document.querySelector('#week-prev-btn')?.addEventListener('click', () => {
-  weekStripOffsetDays -= 7;
+  compactMonthCursor = new Date(Date.UTC(compactMonthCursor.getUTCFullYear(), compactMonthCursor.getUTCMonth() - 1, 1, 12));
   renderWeekStrip();
 });
 document.querySelector('#week-next-btn')?.addEventListener('click', () => {
-  weekStripOffsetDays += 7;
+  compactMonthCursor = new Date(Date.UTC(compactMonthCursor.getUTCFullYear(), compactMonthCursor.getUTCMonth() + 1, 1, 12));
   renderWeekStrip();
 });
 document.querySelector('#week-today-btn')?.addEventListener('click', () => {
   weekStripOffsetDays = 0;
+  compactMonthCursor = parseDateKey(taipeiDateKey());
   void selectPlannerDate(taipeiDateKey());
   renderWeekStrip();
 });
@@ -5135,8 +6001,8 @@ function applyWeekStripCollapsed(collapsed) {
   if (panel) panel.classList.toggle('is-collapsed', collapsed);
   if (btn) {
     btn.setAttribute('aria-expanded', String(!collapsed));
-    btn.textContent = collapsed ? '▾' : '▴';
-    const tip = collapsed ? '展開週曆' : '收合週曆';
+    const tip = collapsed ? '展開月曆' : '收合月曆';
+    btn.textContent = tip;
     btn.setAttribute('aria-label', tip);
     btn.dataset.tooltip = tip;
   }
