@@ -114,21 +114,29 @@
           </div>
         </section>
 
-        <!-- Top-Right Quick Whiteboard / Memo -->
-        <aside class="mino-panel mino-whiteboard-panel" id="whiteboard-panel" aria-label="即時白板與備忘錄">
+        <!-- Floating Quick Whiteboard / Memo (Toggleable from bottom-right button) -->
+        <aside class="mino-panel mino-whiteboard-panel is-floating" id="whiteboard-panel" hidden aria-label="即時白板與備忘錄">
           <div class="mino-panel-head mino-wb-head">
             <div>
               <span class="mino-kicker">SCRATCHPAD</span>
-              <h2 class="mino-panel-title">即時白板</h2>
+              <h2 class="mino-panel-title">白板與筆記</h2>
             </div>
             <div class="mino-wb-head-actions">
               <span class="mino-save-indicator" id="wb-save-status">已同步</span>
-              <button class="mino-chip-btn is-sm" id="wb-expand-btn" type="button" title="放大檢視白板">⤢ 放大</button>
+              <button class="mino-chip-btn is-sm is-accent" id="wb-save-now-btn" type="button" title="立即儲存筆記與畫板">儲存</button>
+              <button class="mino-chip-btn is-sm" id="wb-expand-btn" type="button" title="放大檢視白板">⤢</button>
+              <button class="mino-icon-close" id="wb-close-btn" type="button" aria-label="關閉白板">×</button>
             </div>
           </div>
           <div class="mino-wb-mount" id="whiteboard-mount"></div>
         </aside>
       </section>
+
+      <!-- Floating Whiteboard / Notes Launcher -->
+      <button class="mino-wb-fab" id="wb-floating-launcher" type="button" aria-expanded="false" aria-controls="whiteboard-panel" title="開啟或關閉懸浮白板與筆記">
+        <span aria-hidden="true">✎</span>
+        <span>白板 / 筆記</span>
+      </button>
 
       <!-- DRAG FEEDBACK BANNER -->
       <div class="mino-drag-banner" id="drag-status-banner" hidden role="status" aria-live="polite">

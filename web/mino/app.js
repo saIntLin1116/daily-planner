@@ -251,6 +251,37 @@ const whiteboard = createWhiteboardController(el.wbMount, {
   },
 });
 
+const wbPanelEl = document.querySelector('#whiteboard-panel');
+const wbFabBtn = document.querySelector('#wb-floating-launcher');
+const wbCloseBtn = document.querySelector('#wb-close-btn');
+const wbSaveNowBtn = document.querySelector('#wb-save-now-btn');
+
+function setFloatingWhiteboardOpen(open) {
+  if (!wbPanelEl) return;
+  if (!open && whiteboard.hasPendingChanges()) {
+    whiteboard.saveNow?.();
+  }
+  wbPanelEl.hidden = !open;
+  if (wbFabBtn) {
+    wbFabBtn.setAttribute('aria-expanded', String(open));
+    wbFabBtn.classList.toggle('is-open', open);
+  }
+  if (open) {
+    window.requestAnimationFrame(() => whiteboard.resize());
+  }
+}
+
+wbFabBtn?.addEventListener('click', () => {
+  setFloatingWhiteboardOpen(Boolean(wbPanelEl?.hidden));
+});
+wbCloseBtn?.addEventListener('click', () => setFloatingWhiteboardOpen(false));
+wbSaveNowBtn?.addEventListener('click', () => whiteboard.saveNow?.());
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && wbPanelEl && !wbPanelEl.hidden) {
+    setFloatingWhiteboardOpen(false);
+  }
+});
+
 async function resolveDraggedTaskId(rawId) {
   if (!rawId) return null;
   if (rawId.startsWith('__exam__:')) {

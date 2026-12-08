@@ -247,6 +247,18 @@ export function createWhiteboardController(mountEl, { onSave, onStatusChange } =
     queueTextSave();
   });
 
+  textarea.addEventListener('blur', () => {
+    text = textarea.value;
+    if (saveTimer !== null) saveNow();
+  });
+
+  window.addEventListener('pagehide', () => {
+    if (saveTimer !== null) {
+      text = textarea.value;
+      saveNow();
+    }
+  });
+
   modeButtons.forEach((button) => {
     button.addEventListener('click', () => setMode(button.dataset.mode));
   });
@@ -515,7 +527,7 @@ export function createWhiteboardController(mountEl, { onSave, onStatusChange } =
     return saveTimer !== null || activePointer !== null;
   }
 
-  const controller = { setData, getData, setMode, attachTo, resize, destroy, hasPendingChanges };
+  const controller = { setData, getData, setMode, saveNow, attachTo, resize, destroy, hasPendingChanges };
   updateModeUI();
   updateToolUI();
   resize();
