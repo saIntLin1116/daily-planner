@@ -105,6 +105,7 @@ const el = {
   selectedDayRelBadge: document.querySelector('#selected-day-rel-badge'),
   selectedDayLabel: document.querySelector('#selected-day-label'),
   timelineCountPill: document.querySelector('#timeline-count-pill'),
+  timelineToggleBucketsBtn: document.querySelector('#timeline-toggle-buckets-btn'),
   timelineToggleDoneBtn: document.querySelector('#timeline-toggle-done-btn'),
   timelineAddEventBtn: document.querySelector('#timeline-add-event-btn'),
   timelineQuickForm: document.querySelector('#timeline-quick-form'),
@@ -191,6 +192,9 @@ const ui = {
   focusedExamId: null,
   expandedExamIds: new Set(['exam-heat']),
   showCompletedInTimeline: true,
+  showTimeBuckets: (() => {
+    try { return window.localStorage.getItem('minoShowTimeBuckets') === '1'; } catch { return false; }
+  })(),
   openDrawer: null, // null | 'left' | 'right'
   whiteboardLoadedOnce: false,
 };
@@ -276,6 +280,15 @@ wbFabBtn?.addEventListener('click', () => {
 });
 wbCloseBtn?.addEventListener('click', () => setFloatingWhiteboardOpen(false));
 wbSaveNowBtn?.addEventListener('click', () => whiteboard.saveNow?.());
+el.timelineToggleBucketsBtn?.addEventListener('click', () => {
+  ui.showTimeBuckets = !ui.showTimeBuckets;
+  try {
+    window.localStorage.setItem('minoShowTimeBuckets', ui.showTimeBuckets ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+  renderAll();
+});
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && wbPanelEl && !wbPanelEl.hidden) {
     setFloatingWhiteboardOpen(false);
@@ -1271,6 +1284,15 @@ function renderTimeline() {
   el.timelineCountPill.textContent = `${totalCount} 項安排`;
   el.timelineToggleDoneBtn.textContent = ui.showCompletedInTimeline ? '隱藏已完成' : '顯示已完成';
   el.timelineToggleDoneBtn.setAttribute('aria-pressed', String(ui.showCompletedInTimeline));
+  if (el.timelineToggleBucketsBtn) {
+    el.timelineToggleBucketsBtn.textContent = ui.showTimeBuckets ? '早中晚：開' : '早中晚：關';
+    el.timelineToggleBucketsBtn.setAttribute('aria-pressed', String(ui.showTimeBuckets));
+    el.timelineToggleBucketsBtn.classList.toggle('is-accent', ui.showTimeBuckets);
+  }
+  if (el.timelineQuickBucket) {
+    el.timelineQuickBucket.hidden = !ui.showTimeBuckets;
+    if (!ui.showTimeBuckets) el.timelineQuickBucket.value = 'unassigned';
+  }
 
   el.dayTimelineBuckets.replaceChildren();
 
@@ -1289,9 +1311,13 @@ function renderTimeline() {
     el.dayTimelineBuckets.append(milestoneStrip);
   }
 
-  BUCKET_META.forEach(({ key, label, sub }) => {
-    const bucketEvents = dayEvents.filter((ev) => eventBucket(ev) === key);
-    const bucketTasks = visibleTasks.filter((t) => (t.timeBucket || 'unassigned') === key);
+  const bucketsToRender = ui.showTimeBuckets
+    ? BUCKET_META
+    : [{ key: 'unassigned', label: '當日時間線', sub: '統一顯示', isUnified: true }];
+
+  bucketsToRender.forEach(({ key, label, sub, isUnified }) => {
+    const bucketEvents = isUnified ? dayEvents : dayEvents.filter((ev) => eventBucket(ev) === key);
+    const bucketTasks = isUnified ? visibleTasks : visibleTasks.filter((t) => (t.timeBucket || 'unassigned') === key);
     const bucketTotalMinutes = bucketTasks.reduce(
       (sum, t) => sum + (Number.isFinite(t.estimatedMinutes) && t.estimatedMinutes > 0 ? t.estimatedMinutes : 0),
       0,
