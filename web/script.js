@@ -391,7 +391,7 @@ function showToday() {
     timeZone: 'Asia/Taipei', weekday: 'short',
   }).format(now);
   dateElement.dateTime = dateKey;
-  dateElement.textContent = `${dateKey.replaceAll('-', ' / ')} ${weekday}`;
+  dateElement.textContent = `${dateKey.slice(5).replace('-', '/')} ${weekday}`;
   todayPageClock.dateTime = now.toISOString();
   todayPageClock.textContent = new Intl.DateTimeFormat('zh-TW', {
     timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -4517,11 +4517,14 @@ function buildV2TaskCard(task, {
   draggable = false, showPlannedDate = false, showLinkedCategory = false,
 } = {}) {
   const card = document.createElement('article');
-  card.className = 'v2-task-card';
+  const isDone = task.status === 'done';
+  const dueCountdown = task.dueDate ? formatDueCountdown(task.dueDate) : null;
+  const isUrgent = !isDone && (task.importance === 'high' || Boolean(dueCountdown?.urgent)
+    || Boolean(task.plannedDate && task.plannedDate < taipeiDateKey()));
+  card.className = `v2-task-card${isDone ? ' is-done' : ''}${task.isSubtask ? ' is-category-subtask' : ''}${isUrgent ? ' is-urgent' : ''}`;
   card.dataset.id = task.id;
   card.dataset.dragLabel = task.name || '待辦項目';
 
-  const isDone = task.status === 'done';
   const isDraggableCard = !readOnly && (Boolean(dateKey) || Boolean(showPlanToday) || Boolean(draggable));
   if (isDraggableCard) {
     card.draggable = true;
@@ -4579,7 +4582,7 @@ function buildV2TaskCard(task, {
     titleRow.append(srcPill);
   }
   if (task.dueDate) {
-    const cd = formatDueCountdown(task.dueDate);
+    const cd = dueCountdown;
     if (cd) {
       const duePill = document.createElement('span');
       duePill.className = `v2-due-pill${cd.urgent ? '' : ' is-safe'}`;
@@ -5409,6 +5412,7 @@ function renderPlannerCategories() {
       const expand = document.createElement('button');
       expand.type = 'button';
       expand.className = 'wb-group-title';
+      if (isDone) expand.classList.add('is-done');
       expand.textContent = group.title || '未命名項目';
       expand.setAttribute('aria-expanded', 'false');
       const unlink = document.createElement('button');
@@ -5514,6 +5518,9 @@ function renderMiscWorkbench() {
   const list = document.querySelector('#wb-misc-list');
   const filters = document.querySelector('#wb-source-filters');
   const empty = document.querySelector('#wb-misc-empty');
+  const completedDetails = document.querySelector('#wb-misc-completed');
+  const completedCount = document.querySelector('#wb-misc-completed-count');
+  const completedList = document.querySelector('#wb-misc-completed-list');
   if (!list || !filters) return;
   const allTasks = tasks.filter((task) => !task.isSubtask);
   const presentSources = [...new Set(allTasks.map((task) => task.externalListName).filter(Boolean))];
@@ -5543,10 +5550,15 @@ function renderMiscWorkbench() {
     const bDate = b.plannedDate || '9999-99-99';
     return aDate.localeCompare(bDate) || getCreatedTime(b) - getCreatedTime(a);
   });
-  list.replaceChildren();
-  filtered.forEach((task) => {
+  const activeMisc = filtered.filter((task) => task.status !== 'done');
+  const completedMisc = filtered.filter((task) => task.status === 'done');
+  const renderMiscCard = (task, targetList) => {
+    const isDone = task.status === 'done';
+    const dueCountdown = task.dueDate ? formatDueCountdown(task.dueDate) : null;
+    const isUrgent = !isDone && (task.importance === 'high' || Boolean(dueCountdown?.urgent)
+      || Boolean(task.plannedDate && task.plannedDate < taipeiDateKey()));
     const card = document.createElement('article');
-    card.className = `v2-task-card wb-misc-card wb-misc-item${task.status === 'done' ? ' is-done' : ''}`;
+    card.className = `v2-task-card wb-misc-card wb-misc-item${isDone ? ' is-done' : ''}${isUrgent ? ' is-urgent' : ''}`;
     card.dataset.id = task.id;
     card.dataset.dragLabel = task.name || '待辦項目';
     card.draggable = true;
@@ -5570,18 +5582,18 @@ function renderMiscWorkbench() {
 
     const check = document.createElement('button');
     check.type = 'button';
-    check.className = `v2-task-check${task.status === 'done' ? ' is-done' : ''}`;
-    check.textContent = task.status === 'done' ? '✓' : '';
-    check.setAttribute('aria-label', task.status === 'done' ? `復原「${task.name}」` : `完成「${task.name}」`);
+    check.className = `v2-task-check${isDone ? ' is-done' : ''}`;
+    check.textContent = isDone ? '✓' : '';
+    check.setAttribute('aria-label', isDone ? `復原「${task.name}」` : `完成「${task.name}」`);
     check.addEventListener('click', async () => {
-      if (task.status === 'done') await undoTaskCompletion(task);
+      if (isDone) await undoTaskCompletion(task);
       else await saveTaskStatus(task, 'done', task.plannedDate ? 'today' : 'inbox');
     });
 
     const titleWrap = document.createElement('div');
     titleWrap.className = 'wb-misc-title-wrapper';
     const title = document.createElement('span');
-    title.className = `wb-misc-title${task.status === 'done' ? ' is-done' : ''}`;
+    title.className = `wb-misc-title${isDone ? ' is-done' : ''}`;
     title.textContent = task.name || '未命名待辦';
     const sourceName = task.externalListName || 'Daily';
     const dateKey = task.plannedDate || task.dueDate;
@@ -5608,10 +5620,14 @@ function renderMiscWorkbench() {
     sourceDot.title = `來源：${sourceName}`;
     badges.append(sourceDot);
     card.append(check, titleWrap, badges);
-    attachMobileLongPressDrag(card, task.id, null, list);
-    list.append(card);
-  });
-  empty.hidden = filtered.length > 0;
+    attachMobileLongPressDrag(card, task.id, null, targetList);
+    return card;
+  };
+  list.replaceChildren(...activeMisc.map((task) => renderMiscCard(task, list)));
+  if (completedList) completedList.replaceChildren(...completedMisc.map((task) => renderMiscCard(task, completedList)));
+  if (completedCount) completedCount.textContent = String(completedMisc.length);
+  if (completedDetails) completedDetails.hidden = completedMisc.length === 0;
+  if (empty) empty.hidden = activeMisc.length > 0;
 }
 
 document.querySelector('#wb-misc-form')?.addEventListener('submit', async (event) => {

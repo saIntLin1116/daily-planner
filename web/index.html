@@ -8,17 +8,36 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap">
-  <link rel="stylesheet" href="style.css?v=planner-ui-v2-20261209-4">
-  <script type="module" src="script.js?v=planner-ui-v2-20261209-4"></script>
+  <link rel="stylesheet" href="style.css?v=planner-ui-v2-20261209-5">
+  <script type="module" src="script.js?v=planner-ui-v2-20261209-5"></script>
 </head>
 <body class="ui-v2">
   <main class="page-shell">
-    <header class="topbar">
-      <a class="brand" href="#top" aria-label="日常誌首頁">
-        <span class="brand-mark" aria-hidden="true">日</span>
-        <span class="brand-title">日常誌</span>
-        <span class="brand-en" aria-hidden="true">DAILY PLANNER</span>
-      </a>
+    <header class="topbar" id="top">
+      <div class="topbar-left">
+        <a class="brand" href="#top" aria-label="日常誌首頁">
+          <span class="brand-mark" aria-hidden="true">日</span>
+          <span class="brand-title">日常誌</span>
+          <span class="brand-en" aria-hidden="true">DAILY PLANNER</span>
+        </a>
+        <button class="inline-level-pill" id="inline-level-pill" type="button" hidden aria-haspopup="dialog" aria-controls="xp-history-dialog" title="點擊查看最近完成紀錄">
+          <span class="inline-lv-badge">LV <span id="xp-level">1</span></span>
+          <span class="inline-xp-meter">
+            <span class="inline-xp-meta">
+              <span id="xp-progress-label">0 / 100 XP</span>
+              <span class="inline-xp-history-cue">紀錄 ▾</span>
+            </span>
+            <span class="inline-xp-track" aria-hidden="true">
+              <span class="inline-xp-fill" id="inline-xp-fill" style="width:0%"></span>
+            </span>
+          </span>
+        </button>
+        <div class="date-clock-card topbar-date-pill">
+          <time class="header-clock" id="today-page-clock" aria-label="目前時間">--:--</time>
+          <span class="topbar-date-separator" aria-hidden="true">·</span>
+          <time id="today-date" datetime="">載入日期中</time>
+        </div>
+      </div>
       <div class="account-area">
         <span class="auth-message" id="auth-message" role="status" aria-live="polite">正在連線…</span>
         <button class="mobile-level-pill" id="mobile-level-pill" type="button" hidden aria-haspopup="dialog" aria-controls="xp-history-dialog">LV 1 · 0%</button>
@@ -73,31 +92,6 @@
       <div class="tools-drawer-footer">
         <span class="tools-drawer-shortcut">快捷鍵：<code>Alt + M</code> 開關選單 · <code>/</code> 快速輸入待辦</span>
         <button class="small-button focus-mode-switch" id="toggle-focus-mode" type="button" aria-pressed="false">專注精簡模式：關</button>
-      </div>
-    </section>
-
-    <section class="intro intro-v2" id="top" aria-labelledby="page-title">
-      <div class="intro-title-cluster">
-        <div class="intro-copy">
-          <h1 id="page-title">今天，也一步一步來。</h1>
-          <p class="intro-subtitle">整理行程、排好早中晚節奏，留一點空間給自己。</p>
-        </div>
-        <button class="inline-level-pill" id="inline-level-pill" type="button" hidden aria-haspopup="dialog" aria-controls="xp-history-dialog" title="點擊查看最近完成紀錄">
-          <span class="inline-lv-badge">LV <span id="xp-level">1</span></span>
-          <span class="inline-xp-meter">
-            <span class="inline-xp-meta">
-              <span id="xp-progress-label">0 / 100 XP</span>
-              <span class="inline-xp-history-cue">紀錄 ▾</span>
-            </span>
-            <span class="inline-xp-track" aria-hidden="true">
-              <span class="inline-xp-fill" id="inline-xp-fill" style="width:0%"></span>
-            </span>
-          </span>
-        </button>
-      </div>
-      <div class="date-card date-clock-card">
-        <time class="header-clock" id="today-page-clock" aria-label="目前時間">--:--</time>
-        <time id="today-date" datetime="">載入日期中</time>
       </div>
     </section>
 
@@ -188,11 +182,15 @@
                 <div class="wb-source-filters" id="wb-source-filters" role="tablist" aria-label="依來源篩選雜事"></div>
                 <form class="wb-misc-form" id="wb-misc-form">
                   <label class="visually-hidden" for="wb-misc-input">新增雜事</label>
-                  <input id="wb-misc-input" maxlength="120" placeholder="新增一件雜事…" required>
+                  <input id="wb-misc-input" maxlength="120" placeholder="新增雜事" required>
                   <button class="v2-icon-btn is-primary" type="submit" aria-label="新增雜事">＋</button>
                 </form>
                 <div class="wb-misc-list" id="wb-misc-list" aria-live="polite"></div>
                 <p class="empty-message wb-misc-empty" id="wb-misc-empty" hidden>目前沒有符合條件的雜事。</p>
+                <details class="wb-misc-completed" id="wb-misc-completed" hidden>
+                  <summary>已完成雜事 (<span id="wb-misc-completed-count">0</span>)</summary>
+                  <div class="wb-misc-completed-list" id="wb-misc-completed-list" aria-live="polite"></div>
+                </details>
               </aside>
             </div>
           </div>

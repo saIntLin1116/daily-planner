@@ -3004,6 +3004,156 @@ body.ui-v2 .wb-col-misc.is-mobile-open { animation: plannerDrawerInRight .18s ea
 }
 @keyframes plannerDrawerInLeft { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes plannerDrawerInRight { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: translateX(0); } }
+
+/* Compact topbar: keep the planner identity, progress and current date together. */
+body.ui-v2 .topbar {
+  align-items: center;
+  padding-bottom: 10px;
+}
+body.ui-v2 .topbar-left {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+body.ui-v2 .inline-level-pill {
+  min-height: 36px;
+  gap: 7px;
+  padding: 4px 8px;
+  border-radius: 10px;
+}
+body.ui-v2 .inline-lv-badge { padding: 2px 5px; font-size: 10px; }
+body.ui-v2 .inline-xp-meter { gap: 3px; }
+body.ui-v2 .inline-xp-meta { gap: 5px; font-size: 9px; line-height: 1; }
+body.ui-v2 .inline-xp-history-cue { font-size: 9px; }
+body.ui-v2 .inline-xp-track { width: 82px; height: 3px; }
+body.ui-v2 .date-clock-card.topbar-date-pill {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: rgba(28, 35, 48, .82);
+  border-color: rgba(255, 255, 255, .12);
+  white-space: nowrap;
+}
+body.ui-v2 .topbar-date-pill .header-clock {
+  font-size: 12px;
+  line-height: 1;
+}
+body.ui-v2 .topbar-date-pill #today-date {
+  font-size: 10px;
+  line-height: 1;
+}
+body.ui-v2 .topbar-date-separator { color: var(--v2-text-dim); font-size: 12px; }
+body.ui-v2 .topbar-date-pill:has(#today-page-clock[hidden]) .topbar-date-separator { display: none; }
+
+/* Mino-like slate task cards with a slim category and urgency accent. */
+body.ui-v2 .v2-task-card,
+body.ui-v2 .wb-misc-item {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 7px 12px;
+  border: 1px solid rgba(255, 255, 255, .09);
+  border-left: 4px solid var(--card-accent, #76bcb5);
+  border-radius: 12px;
+  background: rgba(24, 32, 46, .82);
+}
+body.ui-v2 .v2-task-card:hover,
+body.ui-v2 .wb-misc-item:hover {
+  border-left-color: var(--card-accent, #76bcb5);
+  background: rgba(34, 44, 62, .9);
+}
+body.ui-v2 .v2-task-card.is-dragging { border-left: 4px solid var(--card-accent, #76bcb5); }
+body.ui-v2 .v2-task-card.is-category-subtask { --card-accent: #a78bfa; }
+body.ui-v2 .v2-task-card.is-urgent,
+body.ui-v2 .wb-misc-item.is-urgent { --card-accent: #c95d63; }
+body.ui-v2 .v2-task-card.is-done,
+body.ui-v2 .wb-misc-item.is-done {
+  background: rgba(24, 32, 46, .82) !important;
+  opacity: .56;
+}
+body.ui-v2 .v2-task-check,
+body.ui-v2 .wb-misc-item .v2-task-check {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+}
+body.ui-v2 .wb-misc-completed {
+  margin-top: 8px;
+  border: 1px solid rgba(255, 255, 255, .1);
+  border-radius: 10px;
+  background: rgba(15, 21, 31, .5);
+}
+body.ui-v2 .wb-misc-completed > summary {
+  padding: 8px 10px;
+  color: var(--v2-text-muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+body.ui-v2 .wb-misc-completed[open] > summary { border-bottom: 1px solid rgba(255, 255, 255, .08); }
+body.ui-v2 .wb-misc-completed-list { display: grid; gap: 6px; padding: 7px; }
+
+/* Completed text stays quiet and never inherits legacy pale status fills. */
+body.ui-v2 .v2-task-title.is-done,
+body.ui-v2 .wb-misc-title.is-done,
+body.ui-v2 .wb-group-title.is-done,
+body.ui-v2 .task-item-rich .task-copy h3.is-complete {
+  background: transparent !important;
+  color: #75849a !important;
+  text-decoration: line-through;
+}
+
+/* Timeline and calendar section frames use neutral borders; task accents and the Now glow remain unchanged. */
+body.ui-v2 #today-view .today-timeline-panel,
+body.ui-v2 #calendar-view .calendar-panel,
+body.ui-v2 #calendar-view .calendar-schedule-panel,
+body.ui-v2 #calendar-view .calendar-day-timeline-panel {
+  border: 1px solid rgba(255, 255, 255, .16);
+}
+body.ui-v2 #today-view .timeline-bucket,
+body.ui-v2 #calendar-view .timeline-bucket { border-color: rgba(255, 255, 255, .16); }
+body.ui-v2 #today-view .timeline-bucket.is-active-period,
+body.ui-v2 #calendar-view .timeline-bucket.is-active-period {
+  border-color: rgba(255, 255, 255, .22);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08);
+}
+body.ui-v2 #today-view .timeline-bucket.is-unified-day:not(.is-active-period),
+body.ui-v2 #calendar-view .timeline-bucket.is-unified-day:not(.is-active-period) { border-color: rgba(255, 255, 255, .16); }
+body.ui-v2 .v2-task-title-row { flex-wrap: nowrap; min-width: 0; overflow: hidden; }
+
+body.ui-v2 .v2-fab-dock { right: 20px; bottom: 20px; }
+body.ui-v2 .v2-fab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  gap: 7px;
+  border-radius: 999px;
+  font-size: 13.5px;
+}
+
+@media (max-width: 900px) {
+  body.ui-v2 .topbar { flex-wrap: wrap; row-gap: 9px; }
+  body.ui-v2 .topbar-left { flex: 1 1 100%; }
+  body.ui-v2 .account-area { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-end; margin-left: 0; }
+}
+body.ui-v2 .mobile-level-pill { display: none !important; }
+@media (max-width: 680px) {
+  body.ui-v2 .topbar-left { gap: 7px; }
+  body.ui-v2 .brand { flex: 1 1 100%; }
+}
 @media (max-width: 680px) {
   body.ui-v2 .week-strip-toolbar { align-items: flex-start; flex-direction: column; gap: 8px; }
   body.ui-v2 .week-strip-actions { justify-content: flex-start; width: 100%; gap: 4px; }
@@ -3023,4 +3173,7 @@ body.ui-v2 .wb-col-misc.is-mobile-open { animation: plannerDrawerInRight .18s ea
   body.ui-v2 .week-strip-panel.is-collapsed .week-strip-title-group { display: none; }
   body.ui-v2 .week-strip-panel.is-collapsed .week-strip-toolbar { align-items: center; flex-direction: row; }
   body.ui-v2 .week-strip-panel.is-collapsed .week-strip-actions { flex-wrap: nowrap; width: 100%; overflow-x: auto; }
+}
+@media (max-width: 680px) {
+  body.ui-v2 .v2-fab { min-height: 40px; padding: 0 13px; font-size: 12px; }
 }
