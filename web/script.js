@@ -3927,8 +3927,15 @@ function scheduleSpringLoad(el, dateKey, mode) {
   }, 700);
 }
 
+function clearV2SlotDropIndicators() {
+  document.querySelectorAll('.v2-task-card.is-drop-before, .v2-task-card.is-drop-after, .v2-event-card.is-drop-before, .v2-event-card.is-drop-after, .v2-timeline-slot.is-drop-target').forEach((el) => {
+    el.classList.remove('is-drop-before', 'is-drop-after', 'is-drop-target');
+  });
+}
+
 function resetV2DragState() {
   clearSpringLoad();
+  clearV2SlotDropIndicators();
   draggedTaskIdV2 = null;
   draggedDateKeyV2 = null;
   lastV2DragEndMs = Date.now();
@@ -4009,12 +4016,76 @@ async function dropTaskIntoBucket(taskId, targetBucket, targetDateKey) {
   }
 }
 
+async function placeTaskInV2TimelineSlot({
+  taskId,
+  dateKey,
+  bucket,
+  afterEventId = '',
+  orderedSiblingIds = [],
+  updateBucket = false,
+}) {
+  resetV2DragState();
+  if (!currentUser || !taskId || !dateKey) return;
+  const task = tasks.find((t) => t.id === taskId);
+  if (!task) return;
+  const nextBucket = ['unassigned', 'morning', 'afternoon', 'evening'].includes(bucket)
+    ? bucket
+    : 'unassigned';
+  const normalizedAfterEventId = afterEventId || '';
+  const finalIds = orderedSiblingIds.includes(taskId)
+    ? orderedSiblingIds
+    : [...orderedSiblingIds, taskId];
+  try {
+    const batch = writeBatch(db);
+    finalIds.forEach((id, index) => {
+      const sibling = tasks.find((t) => t.id === id);
+      if (!sibling) return;
+      const patch = {
+        timelineAfterEventId: normalizedAfterEventId,
+        timelineOrder: index,
+        todayOrder: index,
+        updatedAt: serverTimestamp(),
+      };
+      if (id === taskId) {
+        patch.plannedDate = dateKey;
+        if (updateBucket) {
+          patch.timeBucket = nextBucket;
+          patch.timeBucketLockedByWeb = true;
+        }
+      }
+      batch.update(doc(db, 'users', currentUser.uid, 'tasks', id), patch);
+    });
+    await batch.commit();
+  } catch (error) {
+    console.error('調整待辦時間線順序失敗：', error.code || error.message);
+  }
+}
+
+function resolveV2SlotDropOrder(slotEl, taskId, { targetCardId = null, position = 'end' } = {}) {
+  const currentIds = slotEl
+    ? [...slotEl.querySelectorAll('.v2-task-card[data-id]')]
+      .map((node) => node.dataset.id)
+      .filter((id) => id && id !== taskId)
+    : [];
+  let insertIdx = currentIds.length;
+  if (position === 'start') {
+    insertIdx = 0;
+  } else if (targetCardId && currentIds.includes(targetCardId)) {
+    const idx = currentIds.indexOf(targetCardId);
+    insertIdx = position === 'before' ? idx : idx + 1;
+  }
+  const orderedSiblingIds = [...currentIds];
+  orderedSiblingIds.splice(insertIdx, 0, taskId);
+  return orderedSiblingIds;
+}
+
 function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
   let pressTimer = null;
   let startX = 0;
   let startY = 0;
   let isLongDragging = false;
   let hoveredBucketEl = null;
+  let hoveredDropIntent = null;
 
   const clearTimer = () => {
     if (pressTimer) {
@@ -4026,6 +4097,7 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
   const cleanupDrag = () => {
     clearTimer();
     clearSpringLoad();
+    clearV2SlotDropIndicators();
     if (isLongDragging) {
       isLongDragging = false;
       draggedTaskIdV2 = null;
@@ -4033,6 +4105,7 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
       card.style.touchAction = 'pan-y';
       if (hoveredBucketEl) hoveredBucketEl.classList.remove('is-drop-target');
       hoveredBucketEl = null;
+      hoveredDropIntent = null;
     }
   };
 
@@ -4062,6 +4135,65 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
     }
     e.preventDefault();
     const target = document.elementFromPoint(e.clientX, e.clientY);
+    clearV2SlotDropIndicators();
+    hoveredDropIntent = null;
+
+    const targetTaskCard = target?.closest?.('.v2-task-card[data-id]');
+    const targetEventCard = target?.closest?.('.v2-event-card[data-event-id]');
+    if (targetTaskCard && targetTaskCard !== card && rootContainer && rootContainer.contains(targetTaskCard)) {
+      const slotEl = targetTaskCard.closest('.v2-timeline-slot');
+      if (slotEl) {
+        const rect = targetTaskCard.getBoundingClientRect();
+        const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+        targetTaskCard.classList.add(pos === 'before' ? 'is-drop-before' : 'is-drop-after');
+        hoveredDropIntent = {
+          kind: 'slot',
+          slotEl,
+          bucket: slotEl.dataset.bucket || 'unassigned',
+          afterEventId: slotEl.dataset.afterEventId || '',
+          updateBucket: slotEl.dataset.grouped === '1',
+          targetCardId: targetTaskCard.dataset.id,
+          position: pos,
+        };
+        if (hoveredBucketEl) {
+          hoveredBucketEl.classList.remove('is-drop-target');
+          hoveredBucketEl = null;
+        }
+        clearSpringLoad();
+        return;
+      }
+    }
+
+    if (targetEventCard && rootContainer && rootContainer.contains(targetEventCard)) {
+      const rect = targetEventCard.getBoundingClientRect();
+      const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+      targetEventCard.classList.add(pos === 'before' ? 'is-drop-before' : 'is-drop-after');
+      const bucket = targetEventCard.dataset.bucket || 'unassigned';
+      const afterEventId = pos === 'before'
+        ? (targetEventCard.dataset.prevAfterEventId || '')
+        : (targetEventCard.dataset.eventId || '');
+      const slotEl = rootContainer.querySelector(
+        `.v2-timeline-slot[data-bucket="${CSS.escape(bucket)}"][data-after-event-id="${CSS.escape(afterEventId)}"]`,
+      );
+      if (slotEl) {
+        hoveredDropIntent = {
+          kind: 'slot',
+          slotEl,
+          bucket,
+          afterEventId,
+          updateBucket: slotEl.dataset.grouped === '1',
+          targetCardId: null,
+          position: pos === 'before' ? 'end' : 'start',
+        };
+        if (hoveredBucketEl) {
+          hoveredBucketEl.classList.remove('is-drop-target');
+          hoveredBucketEl = null;
+        }
+        clearSpringLoad();
+        return;
+      }
+    }
+
     const dropEl = target?.closest?.('.timeline-bucket, .week-day-cell, .calendar-day, .source-filter-pill[data-target-list]');
     if (hoveredBucketEl && hoveredBucketEl !== dropEl) {
       hoveredBucketEl.classList.remove('is-drop-target');
@@ -4085,6 +4217,7 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
 
   card.addEventListener('pointerup', (e) => {
     if (e.pointerType !== 'touch') return;
+    const dropIntent = hoveredDropIntent;
     const dropList = hoveredBucketEl?.dataset?.targetList || null;
     const dropDate = hoveredBucketEl?.dataset?.date || null;
     const dropBucket = hoveredBucketEl?.dataset?.bucket || null;
@@ -4095,9 +4228,26 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
     cleanupDrag();
     if (wasDragging) {
       lastV2DragEndMs = Date.now();
-      if (dropList) void moveTaskToList(taskId, dropList);
-      else if (dropDate) void moveTaskToDateKeepBucket(taskId, dropDate);
-      else if (dropBucket && activeTargetDate) void dropTaskIntoBucket(taskId, dropBucket, activeTargetDate);
+      if (dropIntent?.kind === 'slot' && activeTargetDate) {
+        const orderedSiblingIds = resolveV2SlotDropOrder(dropIntent.slotEl, taskId, {
+          targetCardId: dropIntent.targetCardId,
+          position: dropIntent.position,
+        });
+        void placeTaskInV2TimelineSlot({
+          taskId,
+          dateKey: activeTargetDate,
+          bucket: dropIntent.bucket,
+          afterEventId: dropIntent.afterEventId,
+          orderedSiblingIds,
+          updateBucket: dropIntent.updateBucket,
+        });
+      } else if (dropList) {
+        void moveTaskToList(taskId, dropList);
+      } else if (dropDate) {
+        void moveTaskToDateKeepBucket(taskId, dropDate);
+      } else if (dropBucket && activeTargetDate) {
+        void dropTaskIntoBucket(taskId, dropBucket, activeTargetDate);
+      }
     }
   });
 
@@ -4219,6 +4369,7 @@ function buildV2TaskCard(task, { readOnly = false, dateKey = null, showPlanToday
 function buildV2EventCard(item, { readOnly = false } = {}) {
   const row = document.createElement('article');
   row.className = 'v2-event-card';
+  row.dataset.eventId = item.id;
   const color = eventCategoryColor(item.category);
   row.style.setProperty('--cat-color', color);
   row.style.borderColor = `${color}59`;
@@ -4381,8 +4532,8 @@ function syncCalendarBucketModeUi() {
   }
   if (selectedDateTitle) {
     selectedDateTitle.dataset.tooltip = calendarBucketModeEnabled
-      ? '點擊待辦可編輯，按住可拖進早／中／晚時段或上方月曆跨日（停留 0.7 秒自動跳轉）'
-      : '點擊待辦可編輯，拖曳至上方月曆可跨日改排（停留 0.7 秒自動跳轉）';
+      ? '點擊待辦可編輯，拖曳可調整順序、穿插行程前後、切換早中晚或拖至月曆跨日'
+      : '點擊待辦可編輯，拖曳可調整順序、穿插行程前後或拖至月曆跨日（停留 0.7 秒自動跳轉）';
   }
 }
 
@@ -4405,6 +4556,226 @@ function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsL
   const activePeriod = showNowLine ? currentPeriodBucketId() : null;
   const nowMinutes = currentTaipeiMinutes();
 
+  const sortSlotTasks = (list) => {
+    list.sort((a, b) => {
+      const hasManualA = Number.isFinite(a.timelineOrder);
+      const hasManualB = Number.isFinite(b.timelineOrder);
+      if (hasManualA && hasManualB && a.timelineOrder !== b.timelineOrder) {
+        return a.timelineOrder - b.timelineOrder;
+      }
+      const ta = timeStringToMinutes(a.reminderTime);
+      const tb = timeStringToMinutes(b.reminderTime);
+      if (ta !== null && tb !== null && ta !== tb) return ta - tb;
+      if (ta !== null && tb === null) return -1;
+      if (ta === null && tb !== null) return 1;
+      if (hasManualA !== hasManualB) return hasManualA ? -1 : 1;
+      const oa = a.todayOrder ?? 9999;
+      const ob = b.todayOrder ?? 9999;
+      return oa - ob || getCreatedTime(a) - getCreatedTime(b);
+    });
+  };
+
+  const renderSlotBucketItems = (itemsWrap, { bucketId, bucketEvents, bucketTasks, isActiveBucket, isUnified }) => {
+    const sortedEvents = [...bucketEvents].sort(
+      (a, b) => (eventStartMinutes(a) ?? -1) - (eventStartMinutes(b) ?? -1),
+    );
+    const validEventIds = new Set(sortedEvents.map((ev) => ev.id));
+    const fallbackSlotKey = sortedEvents.length > 0 ? sortedEvents[sortedEvents.length - 1].id : '';
+    const slotTasksMap = new Map();
+    slotTasksMap.set('', []);
+    sortedEvents.forEach((ev) => slotTasksMap.set(ev.id, []));
+
+    bucketTasks.forEach((task) => {
+      const rawAfter = task.timelineAfterEventId || '';
+      let targetSlotKey;
+      if (validEventIds.has(rawAfter)) {
+        targetSlotKey = rawAfter;
+      } else if (task.timelineAfterEventId === '' && sortedEvents.length > 0) {
+        targetSlotKey = '';
+      } else {
+        const tMins = timeStringToMinutes(task.reminderTime);
+        if (tMins !== null && sortedEvents.length > 0) {
+          let chosen = '';
+          for (const ev of sortedEvents) {
+            const eMins = eventStartMinutes(ev) ?? -1;
+            if (eMins <= tMins) chosen = ev.id;
+            else break;
+          }
+          targetSlotKey = chosen;
+        } else {
+          targetSlotKey = fallbackSlotKey;
+        }
+      }
+      slotTasksMap.get(targetSlotKey).push(task);
+    });
+
+    slotTasksMap.forEach(sortSlotTasks);
+
+    const nextFutureMinutesAfter = (afterIdx) => {
+      for (let i = afterIdx; i < sortedEvents.length; i += 1) {
+        const em = eventStartMinutes(sortedEvents[i]);
+        if (em !== null && em > nowMinutes) return em;
+      }
+      return null;
+    };
+
+    let nowInserted = false;
+    const slotElements = new Map();
+
+    const buildSlotEl = (afterEventId, nextEventIdx) => {
+      const slotEl = document.createElement('div');
+      slotEl.className = 'v2-timeline-slot';
+      slotEl.dataset.bucket = bucketId;
+      slotEl.dataset.afterEventId = afterEventId;
+      slotEl.dataset.grouped = isUnified ? '0' : '1';
+      slotElements.set(afterEventId, slotEl);
+
+      const tasksInSlot = slotTasksMap.get(afterEventId) || [];
+      if (tasksInSlot.length === 0) slotEl.classList.add('is-empty');
+
+      if (!readOnly) {
+        slotEl.addEventListener('dragover', (e) => {
+          if (!draggedTaskIdV2) return;
+          if (e.target.closest('.v2-task-card')) return;
+          e.preventDefault();
+          e.stopPropagation();
+          clearV2SlotDropIndicators();
+          slotEl.classList.add('is-drop-target');
+        });
+        slotEl.addEventListener('dragleave', (e) => {
+          if (!slotEl.contains(e.relatedTarget)) {
+            slotEl.classList.remove('is-drop-target');
+          }
+        });
+        slotEl.addEventListener('drop', (e) => {
+          if (e.target.closest('.v2-task-card')) return;
+          const taskId = draggedTaskIdV2 || e.dataTransfer?.getData('text/plain');
+          if (!taskId) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const orderedSiblingIds = resolveV2SlotDropOrder(slotEl, taskId, { position: 'end' });
+          void placeTaskInV2TimelineSlot({
+            taskId,
+            dateKey,
+            bucket: bucketId,
+            afterEventId,
+            orderedSiblingIds,
+            updateBucket: !isUnified,
+          });
+        });
+      }
+
+      tasksInSlot.forEach((task) => {
+        const tMins = timeStringToMinutes(task.reminderTime);
+        if (isActiveBucket && !nowInserted && tMins !== null && tMins > nowMinutes) {
+          slotEl.append(buildGlowingNowIndicator(tMins));
+          nowInserted = true;
+        }
+        const card = buildV2TaskCard(task, { readOnly, dateKey, showSource });
+        if (!readOnly) {
+          attachMobileLongPressDrag(card, task.id, dateKey, container);
+          card.addEventListener('dragover', (e) => {
+            if (!draggedTaskIdV2 || draggedTaskIdV2 === task.id) return;
+            e.preventDefault();
+            e.stopPropagation();
+            clearV2SlotDropIndicators();
+            const rect = card.getBoundingClientRect();
+            const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+            card.classList.add(pos === 'before' ? 'is-drop-before' : 'is-drop-after');
+          });
+          card.addEventListener('dragleave', (e) => {
+            if (!card.contains(e.relatedTarget)) {
+              card.classList.remove('is-drop-before', 'is-drop-after');
+            }
+          });
+          card.addEventListener('drop', (e) => {
+            const taskId = draggedTaskIdV2 || e.dataTransfer?.getData('text/plain');
+            if (!taskId || taskId === task.id) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const rect = card.getBoundingClientRect();
+            const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+            const orderedSiblingIds = resolveV2SlotDropOrder(slotEl, taskId, {
+              targetCardId: task.id,
+              position: pos,
+            });
+            void placeTaskInV2TimelineSlot({
+              taskId,
+              dateKey,
+              bucket: bucketId,
+              afterEventId,
+              orderedSiblingIds,
+              updateBucket: !isUnified,
+            });
+          });
+        }
+        slotEl.append(card);
+      });
+
+      if (isActiveBucket && !nowInserted && nextEventIdx === sortedEvents.length && tasksInSlot.length === 0) {
+        // Now indicator will be appended at end of itemsWrap below
+      }
+      return slotEl;
+    };
+
+    itemsWrap.append(buildSlotEl('', 0));
+
+    sortedEvents.forEach((ev, idx) => {
+      const evMins = eventStartMinutes(ev);
+      if (isActiveBucket && !nowInserted && evMins !== null && evMins > nowMinutes) {
+        itemsWrap.append(buildGlowingNowIndicator(evMins));
+        nowInserted = true;
+      }
+      const evCard = buildV2EventCard(ev, { readOnly });
+      const prevAfterEventId = idx === 0 ? '' : sortedEvents[idx - 1].id;
+      evCard.dataset.bucket = bucketId;
+      evCard.dataset.prevAfterEventId = prevAfterEventId;
+      if (!readOnly) {
+        evCard.addEventListener('dragover', (e) => {
+          if (!draggedTaskIdV2) return;
+          e.preventDefault();
+          e.stopPropagation();
+          clearV2SlotDropIndicators();
+          const rect = evCard.getBoundingClientRect();
+          const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+          evCard.classList.add(pos === 'before' ? 'is-drop-before' : 'is-drop-after');
+        });
+        evCard.addEventListener('dragleave', (e) => {
+          if (!evCard.contains(e.relatedTarget)) {
+            evCard.classList.remove('is-drop-before', 'is-drop-after');
+          }
+        });
+        evCard.addEventListener('drop', (e) => {
+          const taskId = draggedTaskIdV2 || e.dataTransfer?.getData('text/plain');
+          if (!taskId) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const rect = evCard.getBoundingClientRect();
+          const pos = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+          const targetAfterEventId = pos === 'before' ? prevAfterEventId : ev.id;
+          const targetSlotEl = slotElements.get(targetAfterEventId) || null;
+          const orderedSiblingIds = resolveV2SlotDropOrder(targetSlotEl, taskId, {
+            position: pos === 'before' ? 'end' : 'start',
+          });
+          void placeTaskInV2TimelineSlot({
+            taskId,
+            dateKey,
+            bucket: bucketId,
+            afterEventId: targetAfterEventId,
+            orderedSiblingIds,
+            updateBucket: !isUnified,
+          });
+        });
+      }
+      itemsWrap.append(evCard);
+      itemsWrap.append(buildSlotEl(ev.id, idx + 1));
+    });
+
+    if (isActiveBucket && !nowInserted) {
+      itemsWrap.append(buildGlowingNowIndicator(nextFutureMinutesAfter(sortedEvents.length)));
+    }
+  };
+
   if (!grouped) {
     const section = document.createElement('section');
     section.className = `timeline-bucket is-unified-day${showNowLine ? ' is-active-period' : ''}`;
@@ -4413,50 +4784,15 @@ function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsL
     const itemsWrap = document.createElement('div');
     itemsWrap.className = 'bucket-items';
 
-    const merged = [
-      ...eventsList.map((ev) => ({ kind: 'event', mins: eventStartMinutes(ev) ?? -1, item: ev })),
-      ...tasksList.map((tk) => ({ kind: 'task', mins: timeStringToMinutes(tk.reminderTime), item: tk })),
-    ];
-    merged.sort((a, b) => {
-      const ma = a.mins === null ? 9999 : a.mins;
-      const mb = b.mins === null ? 9999 : b.mins;
-      if (ma !== mb) return ma - mb;
-      if (a.kind !== b.kind) return a.kind === 'event' ? -1 : 1;
-      if (a.kind === 'task') {
-        const oa = Number.isFinite(a.item.timelineOrder) ? a.item.timelineOrder : (a.item.todayOrder ?? 9999);
-        const ob = Number.isFinite(b.item.timelineOrder) ? b.item.timelineOrder : (b.item.todayOrder ?? 9999);
-        return oa - ob || getCreatedTime(a.item) - getCreatedTime(b.item);
-      }
-      return 0;
+    renderSlotBucketItems(itemsWrap, {
+      bucketId: 'unassigned',
+      bucketEvents: eventsList,
+      bucketTasks: tasksList,
+      isActiveBucket: showNowLine,
+      isUnified: true,
     });
 
-    let nowInserted = false;
-    const findNextFutureMins = (startIdx) => {
-      for (let i = startIdx; i < merged.length; i += 1) {
-        if (merged[i].mins !== null && merged[i].mins > nowMinutes) return merged[i].mins;
-      }
-      return null;
-    };
-
-    merged.forEach((entry, idx) => {
-      if (showNowLine && !nowInserted && (entry.mins === null || entry.mins > nowMinutes)) {
-        itemsWrap.append(buildGlowingNowIndicator(findNextFutureMins(idx)));
-        nowInserted = true;
-      }
-      if (entry.kind === 'event') {
-        itemsWrap.append(buildV2EventCard(entry.item, { readOnly }));
-      } else {
-        const card = buildV2TaskCard(entry.item, { readOnly, dateKey, showSource });
-        if (!readOnly) attachMobileLongPressDrag(card, entry.item.id, dateKey, container);
-        itemsWrap.append(card);
-      }
-    });
-
-    if (showNowLine && !nowInserted) {
-      itemsWrap.append(buildGlowingNowIndicator(null));
-    }
-
-    if (merged.length === 0 && !showNowLine) {
+    if (eventsList.length === 0 && tasksList.length === 0 && !showNowLine) {
       const emptyHint = document.createElement('p');
       emptyHint.className = 'bucket-empty-hint';
       emptyHint.textContent = '這一天尚無行程或待辦。';
@@ -4482,25 +4818,9 @@ function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsL
     bucketsMap[resolveTaskBucket(t)].tasks.push(t);
   });
 
-  // Sort items inside each bucket
-  Object.values(bucketsMap).forEach((b) => {
-    b.events.sort((a, c) => (eventStartMinutes(a) ?? -1) - (eventStartMinutes(c) ?? -1));
-    b.tasks.sort((a, c) => {
-      const ta = timeStringToMinutes(a.reminderTime);
-      const tc = timeStringToMinutes(c.reminderTime);
-      if (ta !== null && tc !== null && ta !== tc) return ta - tc;
-      if (ta !== null && tc === null) return -1;
-      if (ta === null && tc !== null) return 1;
-      const oa = Number.isFinite(a.timelineOrder) ? a.timelineOrder : (a.todayOrder ?? 9999);
-      const oc = Number.isFinite(c.timelineOrder) ? c.timelineOrder : (c.todayOrder ?? 9999);
-      return oa - oc || getCreatedTime(a) - getCreatedTime(c);
-    });
-  });
-
   V2_BUCKETS.forEach((meta) => {
     const data = bucketsMap[meta.id];
     const isActive = activePeriod === meta.id;
-    // Always show morning/afternoon/evening; show unassigned if it has items or not readOnly
     if (meta.id === 'unassigned' && data.tasks.length === 0 && readOnly) return;
 
     const section = document.createElement('section');
@@ -4557,45 +4877,15 @@ function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsL
     const itemsWrap = document.createElement('div');
     itemsWrap.className = 'bucket-items';
 
-    // Interleave events & timed/untimed tasks, and place glowing Now line in active period
-    const merged = [
-      ...data.events.map((ev) => ({ kind: 'event', mins: eventStartMinutes(ev) ?? -1, item: ev })),
-      ...data.tasks.map((tk) => ({ kind: 'task', mins: timeStringToMinutes(tk.reminderTime), item: tk })),
-    ];
-    merged.sort((a, b) => {
-      const ma = a.mins === null ? 9999 : a.mins;
-      const mb = b.mins === null ? 9999 : b.mins;
-      if (ma !== mb) return ma - mb;
-      return a.kind === 'event' ? -1 : 1;
+    renderSlotBucketItems(itemsWrap, {
+      bucketId: meta.id,
+      bucketEvents: data.events,
+      bucketTasks: data.tasks,
+      isActiveBucket: isActive,
+      isUnified: false,
     });
 
-    let nowInserted = false;
-    const findNextFutureMins = (startIdx) => {
-      for (let i = startIdx; i < merged.length; i += 1) {
-        if (merged[i].mins !== null && merged[i].mins > nowMinutes) return merged[i].mins;
-      }
-      return null;
-    };
-
-    merged.forEach((entry, idx) => {
-      if (isActive && !nowInserted && (entry.mins === null || entry.mins > nowMinutes)) {
-        itemsWrap.append(buildGlowingNowIndicator(findNextFutureMins(idx)));
-        nowInserted = true;
-      }
-      if (entry.kind === 'event') {
-        itemsWrap.append(buildV2EventCard(entry.item, { readOnly }));
-      } else {
-        const card = buildV2TaskCard(entry.item, { readOnly, dateKey, showSource });
-        if (!readOnly) attachMobileLongPressDrag(card, entry.item.id, dateKey, container);
-        itemsWrap.append(card);
-      }
-    });
-
-    if (isActive && !nowInserted) {
-      itemsWrap.append(buildGlowingNowIndicator(null));
-    }
-
-    if (merged.length === 0 && !isActive) {
+    if (data.events.length === 0 && data.tasks.length === 0 && !isActive) {
       const emptyHint = document.createElement('p');
       emptyHint.className = 'bucket-empty-hint';
       emptyHint.textContent = meta.id === 'unassigned'

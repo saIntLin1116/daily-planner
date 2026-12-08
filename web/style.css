@@ -2526,3 +2526,53 @@ body.ui-v2 .v2-task-check.is-done {
   border-color: rgba(118, 188, 181, 0.8) !important;
   color: var(--v2-teal) !important;
 }
+
+/* Main v2 timeline vertical drag-to-reorder & event-interleaving slots */
+body.ui-v2 .v2-timeline-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 2px;
+  border-radius: 10px;
+  transition: min-height 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+body.ui-v2 .v2-timeline-slot.is-empty {
+  min-height: 0;
+}
+body.ui-v2 .v2-timeline-slot.is-drop-target {
+  min-height: 18px;
+  background: rgba(118, 188, 181, 0.14);
+  border: 1px dashed rgba(118, 188, 181, 0.65);
+}
+body.ui-v2 .v2-task-card,
+body.ui-v2 .v2-event-card {
+  position: relative;
+}
+body.ui-v2 .v2-task-card.is-drop-before::before,
+body.ui-v2 .v2-event-card.is-drop-before::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: -5px;
+  height: 3px;
+  border-radius: 999px;
+  background: #76bcb5;
+  box-shadow: 0 0 10px rgba(118, 188, 181, 0.85);
+  pointer-events: none;
+  z-index: 6;
+}
+body.ui-v2 .v2-task-card.is-drop-after::after,
+body.ui-v2 .v2-event-card.is-drop-after::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -5px;
+  height: 3px;
+  border-radius: 999px;
+  background: #76bcb5;
+  box-shadow: 0 0 10px rgba(118, 188, 181, 0.85);
+  pointer-events: none;
+  z-index: 6;
+}
