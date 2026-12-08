@@ -476,7 +476,7 @@ function renderPlannerDayControls() {
   aiPlanTitle.textContent = mode === 'future' ? '明日規劃建議' : '今日規劃建議';
   generatePlanButton.textContent = mode === 'future' ? '整理明日安排' : '整理今日安排';
   aiPlanPanel.hidden = mode === 'history';
-  olderSnapshotsPanel.hidden = mode !== 'history';
+  olderSnapshotsPanel.hidden = true;
   todayPageClock.hidden = mode !== 'today';
   plannerHistoryLoading = mode === 'history' && !plannerHistorySnapshot && !plannerHistoryError;
   if (mode === 'history' && (plannerHistoryLoading || plannerHistoryError)) {
@@ -1374,6 +1374,13 @@ function renderTasks() {
 }
 
 function renderTomorrowInboxPicker() {
+  tomorrowInboxPicker.hidden = true;
+  tomorrowInboxPicker.open = false;
+  tomorrowInboxList.replaceChildren();
+  return;
+}
+
+function _unusedRenderTomorrowInboxPicker() {
   const isTomorrow = selectedPlannerDateKey === addDaysToDateKey(taipeiDateKey(), 1);
   tomorrowInboxPicker.hidden = !isTomorrow;
   if (!isTomorrow) {
@@ -5310,6 +5317,25 @@ async function createPlannerGroupFromTask(taskId, category) {
   }
 }
 
+async function createPlannerGroupDirect(category, title, dueDate = '') {
+  const trimmed = String(title || '').trim();
+  if (!currentUser || !category || !trimmed) return;
+  try {
+    await addDoc(plannerGroupCollection(), {
+      categoryId: category.id,
+      title: trimmed,
+      dueDate: /^\d{4}-\d{2}-\d{2}$/.test(dueDate) ? dueDate : '',
+      color: category.color || '#a78bfa',
+      linkedTaskId: '',
+      order: categoryOrder(category.id),
+      status: 'pending',
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.error('建立分類母項目失敗：', error.code || error.message);
+  }
+}
+
 async function createPlannerSubtask(group, name) {
   if (!currentUser || !group || !name.trim()) return;
   try {
@@ -5392,17 +5418,55 @@ function renderPlannerCategories() {
     head.className = 'wb-category-head';
     const title = document.createElement('h4');
     title.textContent = category.name;
+    const headRight = document.createElement('div');
+    headRight.className = 'wb-category-head-right';
     const count = document.createElement('span');
     const groups = plannerGroups.filter((group) => group.categoryId === category.id);
     count.className = 'wb-category-count';
     count.textContent = String(groups.length);
-    head.append(title, count);
+    const addGroupBtn = document.createElement('button');
+    addGroupBtn.type = 'button';
+    addGroupBtn.className = 'wb-category-add-btn';
+    addGroupBtn.textContent = '+ 新增';
+    addGroupBtn.setAttribute('aria-label', `在「${category.name}」新增母項目`);
+    headRight.append(count, addGroupBtn);
+    head.append(title, headRight);
     section.append(head);
+
+    const createGroupForm = document.createElement('form');
+    createGroupForm.className = 'wb-group-create-form';
+    createGroupForm.hidden = true;
+    const createGroupInput = document.createElement('input');
+    createGroupInput.type = 'text';
+    createGroupInput.maxLength = 120;
+    createGroupInput.placeholder = `新增${category.name}項目…`;
+    createGroupInput.setAttribute('aria-label', `新增${category.name}母項目名稱`);
+    const createGroupDate = document.createElement('input');
+    createGroupDate.type = 'date';
+    createGroupDate.setAttribute('aria-label', '日期（選填）');
+    const createGroupSubmit = document.createElement('button');
+    createGroupSubmit.type = 'submit';
+    createGroupSubmit.textContent = '新增';
+    createGroupForm.append(createGroupInput, createGroupDate, createGroupSubmit);
+    addGroupBtn.addEventListener('click', () => {
+      createGroupForm.hidden = !createGroupForm.hidden;
+      if (!createGroupForm.hidden) createGroupInput.focus();
+    });
+    createGroupForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const name = createGroupInput.value.trim();
+      if (!name) return;
+      await createPlannerGroupDirect(category, name, createGroupDate.value);
+      createGroupInput.value = '';
+      createGroupDate.value = '';
+      createGroupForm.hidden = true;
+    });
+    section.append(createGroupForm);
 
     if (!groups.length) {
       const hint = document.createElement('p');
       hint.className = 'wb-category-hint';
-      hint.textContent = '將雜事拖到這裡，建立分類項目';
+      hint.textContent = '點「+ 新增」或拖曳雜事至此建立項目';
       section.append(hint);
     }
 
@@ -5542,7 +5606,10 @@ function renderMiscWorkbench() {
   filters.replaceChildren(...filterDefs.map((item) => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = `wb-filter-pill${activeMiscFilter === item.id ? ' is-active' : ''}`;
+    const srcCls = item.id !== 'all' && item.id !== 'unplanned' && item.id !== 'planned'
+      ? ` ${sourceBadgeClass(item.id)}`
+      : '';
+    button.className = `wb-filter-pill${srcCls}${activeMiscFilter === item.id ? ' is-active' : ''}`;
     button.textContent = item.label;
     button.setAttribute('role', 'tab');
     button.setAttribute('aria-selected', String(activeMiscFilter === item.id));
@@ -5616,6 +5683,19 @@ function renderMiscWorkbench() {
 
     const badges = document.createElement('span');
     badges.className = 'wb-misc-badges';
+    const linkedGroup = plannerGroupsForTask(task.id)[0];
+    const linkedCategory = linkedGroup
+      ? plannerCategories.find((cat) => cat.id === linkedGroup.categoryId)
+      : null;
+    if (linkedCategory) {
+      const catTag = document.createElement('span');
+      catTag.className = 'wb-misc-cat-tag';
+      const catColor = linkedCategory.color || '#a78bfa';
+      catTag.style.setProperty('--tag-color', catColor);
+      catTag.textContent = linkedCategory.name;
+      catTag.title = `分類：${linkedCategory.name}`;
+      badges.append(catTag);
+    }
     if (dateKey) {
       const dateBadge = document.createElement('span');
       dateBadge.className = `wb-misc-date${task.plannedDate ? '' : ' is-due'}`;
@@ -5628,6 +5708,14 @@ function renderMiscWorkbench() {
     sourceDot.setAttribute('aria-label', `來源：${sourceName}`);
     sourceDot.title = `來源：${sourceName}`;
     badges.append(sourceDot);
+    const sourceAccentMap = {
+      'is-daily': '#76bcb5',
+      'is-school': '#f59e0b',
+      'is-work': '#a78bfa',
+      'is-reminders': '#60a5fa',
+    };
+    const miscAccent = linkedCategory?.color || sourceAccentMap[sourceBadgeClass(sourceName)] || '#76bcb5';
+    if (!isUrgent) card.style.setProperty('--card-accent', miscAccent);
     card.append(check, titleWrap, badges);
     attachMobileLongPressDrag(card, task.id, null, targetList);
     return card;
