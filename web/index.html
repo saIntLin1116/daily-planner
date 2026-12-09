@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap">
-  <link rel="stylesheet" href="style.css?v=planner-ui-v2-20261209-8">
-  <script type="module" src="script.js?v=planner-ui-v2-20261209-8"></script>
+  <link rel="stylesheet" href="style.css?v=planner-ui-v2-20261209-9">
+  <script type="module" src="script.js?v=planner-ui-v2-20261209-9"></script>
 </head>
 <body class="ui-v2">
   <main class="page-shell">
@@ -168,12 +168,14 @@
         </div>
         <div class="wb-grid">
           <div class="wb-left-stack" id="wb-left-stack">
-            <button class="pill-btn wb-left-stack-toggle" id="wb-left-stack-toggle" type="button" aria-expanded="true" aria-controls="wb-left-stack-panels">隱藏側欄</button>
+            <div class="wb-left-stack-controls">
+              <button class="pill-btn wb-left-stack-toggle" id="wb-left-stack-toggle" type="button" aria-expanded="true" aria-controls="wb-left-stack-panels">隱藏側欄</button>
+              <button class="pill-btn wb-collapse-cats" id="wb-cats-toggle" type="button" aria-expanded="true" aria-controls="wb-col-cats">隱藏分類</button>
+            </div>
             <div class="wb-left-stack-panels" id="wb-left-stack-panels">
               <aside class="panel wb-col-cats" id="wb-col-cats" aria-label="考試與待辦分類">
                 <header class="wb-panel-head">
                   <div><p class="section-kicker">分類與進度</p><h3>考試／待辦分類</h3></div>
-                  <button class="pill-btn wb-collapse-cats" id="wb-cats-toggle" type="button" aria-expanded="true">隱藏分類</button>
                 </header>
                 <div class="wb-categories-list" id="wb-categories-list" aria-live="polite"></div>
                 <div class="wb-new-cat-dropzone" id="wb-new-cat-dropzone" tabindex="0" role="button" data-tooltip="點擊建立新分類，或拖曳雜事至此懸停 0.6 秒建立">

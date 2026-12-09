@@ -3397,3 +3397,31 @@ body.ui-v2 .today-timeline-panel .today-quick-feedback:empty {
 body.ui-v2 .wb-new-cat-dropzone {
   cursor: pointer;
 }
+
+/* Side-by-side "隱藏側欄" + "隱藏/顯示分類" row & hide empty category card when collapsed */
+body.ui-v2 .wb-left-stack-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+body.ui-v2 .wb-left-stack.is-collapsed .wb-collapse-cats {
+  display: none;
+}
+body.ui-v2 .wb-col-cats[hidden],
+body.ui-v2 .wb-col-cats.is-collapsed {
+  display: none !important;
+}
+
+/* Remove thick left colored accent strip from task cards (keep clean subtle uniform border & drag drop-before line) */
+body.ui-v2 .v2-task-card,
+body.ui-v2 .wb-misc-card,
+body.ui-v2 .wb-misc-item {
+  border-left: 1px solid rgba(255, 255, 255, 0.09) !important;
+}
+body.ui-v2 .v2-task-card:not(.is-drop-before)::before,
+body.ui-v2 .wb-misc-card:not(.is-drop-before)::before,
+body.ui-v2 .wb-misc-item:not(.is-drop-before)::before {
+  content: none !important;
+  display: none !important;
+}

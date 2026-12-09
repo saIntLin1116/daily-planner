@@ -5430,7 +5430,10 @@ function applyPlannerCategoriesCollapsed(collapsed) {
   const list = document.querySelector('#wb-categories-list');
   const dropzone = document.querySelector('#wb-new-cat-dropzone');
   const button = document.querySelector('#wb-cats-toggle');
-  column?.classList.toggle('is-collapsed', collapsed);
+  if (column) {
+    column.classList.toggle('is-collapsed', collapsed);
+    column.hidden = collapsed;
+  }
   if (list) list.hidden = collapsed;
   if (dropzone) dropzone.hidden = collapsed;
   if (button) {
