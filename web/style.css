@@ -3412,16 +3412,3 @@ body.ui-v2 .wb-col-cats[hidden],
 body.ui-v2 .wb-col-cats.is-collapsed {
   display: none !important;
 }
-
-/* Remove thick left colored accent strip from task cards (keep clean subtle uniform border & drag drop-before line) */
-body.ui-v2 .v2-task-card,
-body.ui-v2 .wb-misc-card,
-body.ui-v2 .wb-misc-item {
-  border-left: 1px solid rgba(255, 255, 255, 0.09) !important;
-}
-body.ui-v2 .v2-task-card:not(.is-drop-before)::before,
-body.ui-v2 .wb-misc-card:not(.is-drop-before)::before,
-body.ui-v2 .wb-misc-item:not(.is-drop-before)::before {
-  content: none !important;
-  display: none !important;
-}
