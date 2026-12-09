@@ -3265,3 +3265,135 @@ body.ui-v2 .wb-group-create-form button[type="submit"] {
   font-weight: 600;
   cursor: pointer;
 }
+
+/* Unified Category Color Legend (bottom-left below Today Calendar) & Preview Chips */
+body.ui-v2 .week-calendar-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 12px;
+  margin-top: 8px;
+  padding-left: 2px;
+  font-size: 11px;
+  color: #8f9eb5;
+}
+body.ui-v2 .week-calendar-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+body.ui-v2 .week-dot.is-daily { background: #76bcb5 !important; }
+body.ui-v2 .week-dot.is-school { background: #f59e0b !important; }
+body.ui-v2 .week-dot.is-work { background: #a78bfa !important; }
+body.ui-v2 .week-dot.is-reminders { background: #60a5fa !important; }
+body.ui-v2 .week-dot.is-event { background: #78a0e5 !important; }
+body.ui-v2 .week-dot.is-due { background: #e06c75 !important; }
+
+body.ui-v2 .cal-mini-chip {
+  border-left: 2px solid var(--chip-color, #76bcb5) !important;
+  background: color-mix(in srgb, var(--chip-color, #76bcb5) 16%, rgba(20, 27, 40, 0.85)) !important;
+  color: #e4ecf8 !important;
+}
+
+/* Unified source pills inside timeline cards */
+body.ui-v2 .v2-source-pill.is-daily {
+  color: #9de0d9 !important;
+  background: rgba(118, 188, 181, 0.16) !important;
+  border-color: rgba(118, 188, 181, 0.42) !important;
+}
+body.ui-v2 .v2-source-pill.is-school {
+  color: #fcd34d !important;
+  background: rgba(245, 158, 11, 0.16) !important;
+  border-color: rgba(245, 158, 11, 0.42) !important;
+}
+body.ui-v2 .v2-source-pill.is-work {
+  color: #c4b5fd !important;
+  background: rgba(167, 139, 250, 0.16) !important;
+  border-color: rgba(167, 139, 250, 0.42) !important;
+}
+body.ui-v2 .v2-source-pill.is-reminders {
+  color: #93c5fd !important;
+  background: rgba(96, 165, 250, 0.16) !important;
+  border-color: rgba(96, 165, 250, 0.42) !important;
+}
+
+/* Mino-style Day Timeline Header Pills (matching Image 3) */
+body.ui-v2 .today-timeline-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+body.ui-v2 .today-timeline-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+body.ui-v2 .mino-pill-stat,
+body.ui-v2 .mino-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(30, 39, 54, 0.78);
+  color: #dbe6f5;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+body.ui-v2 .mino-pill-stat {
+  color: #c2d0e4;
+  background: rgba(27, 35, 49, 0.72);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+body.ui-v2 .mino-pill-btn {
+  cursor: pointer;
+}
+body.ui-v2 .mino-pill-btn:hover {
+  background: rgba(42, 54, 74, 0.9);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+body.ui-v2 .mino-pill-btn.is-accent {
+  background: rgba(118, 188, 181, 0.2);
+  border-color: rgba(118, 188, 181, 0.55);
+  color: #d8f8f5;
+}
+body.ui-v2 .mino-pill-btn.is-rose {
+  background: rgba(168, 79, 95, 0.34);
+  border-color: rgba(214, 114, 130, 0.62);
+  color: #f9d5da;
+  font-weight: 600;
+}
+body.ui-v2 .mino-pill-btn.is-rose:hover {
+  background: rgba(190, 88, 105, 0.46);
+  border-color: rgba(232, 130, 146, 0.78);
+  color: #ffffff;
+}
+
+/* Quick capture inside timeline panel right below date heading */
+body.ui-v2 .today-timeline-panel .quick-capture-v2 {
+  margin: 0 0 12px;
+  padding: 6px 8px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(18, 25, 37, 0.78);
+}
+body.ui-v2 .today-timeline-panel .today-quick-feedback:empty {
+  display: none;
+}
+
+/* Left category add dropzone looks like Mino's clean "+ 新增待辦分類" button */
+body.ui-v2 .wb-new-cat-dropzone {
+  cursor: pointer;
+}

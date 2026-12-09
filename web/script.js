@@ -1762,6 +1762,8 @@ function renderTodayTimeline() {
 
   updateCount(todayCount, todayTasks.length, '項待辦');
   updateCount(todayScheduleCount, todayEvents.length, '個行程');
+  const totalCountEl = document.querySelector('#today-total-count');
+  if (totalCountEl) totalCountEl.textContent = `${todayTasks.length + todayEvents.length} 項安排`;
   todayEmpty.hidden = todayTasks.length > 0 || !currentUser || (readOnly && plannerHistoryLoading);
   todayEventEmpty.hidden = true;
 
@@ -3869,6 +3871,29 @@ try {
   if (['7d', '30d', 'off'].includes(savedMode)) weekCalendarMode = savedMode;
 } catch { /* ignore storage errors */ }
 
+const UNIFIED_SOURCE_COLORS = {
+  'is-daily': '#76bcb5',
+  'is-school': '#f59e0b',
+  'is-work': '#a78bfa',
+  'is-reminders': '#60a5fa',
+};
+
+function taskUnifiedColor(task) {
+  if (!task) return '#76bcb5';
+  if (task.parentCategoryId) {
+    const cat = plannerCategories.find((c) => c.id === task.parentCategoryId);
+    if (cat?.color) return cat.color;
+  }
+  const linkedGroup = plannerGroupsForTask(task.id)[0];
+  if (linkedGroup) {
+    const cat = plannerCategories.find((c) => c.id === linkedGroup.categoryId);
+    if (cat?.color) return cat.color;
+    if (linkedGroup.color) return linkedGroup.color;
+  }
+  const srcClass = sourceBadgeClass(task.externalListName || 'Daily');
+  return UNIFIED_SOURCE_COLORS[srcClass] || '#76bcb5';
+}
+
 function renderWeekStrip() {
   const container = document.querySelector('#week-strip-days');
   const titleEl = document.querySelector('#week-strip-title');
@@ -3932,12 +3957,25 @@ function renderWeekStrip() {
     const entries = [
       ...dayEvents.map((event) => ({
         kind: 'event',
+        color: eventCategoryColor(event.category) || '#78a0e5',
         minutes: event.allDay ? -1 : (eventStartMinutes(event) ?? 9999),
         time: event.allDay ? '全天' : (event.startTime || event.time || ''),
         label: event.name || '未命名行程',
       })),
-      ...doTasks.map((task) => ({ kind: 'do', minutes: timeStringToMinutes(task.reminderTime) ?? 9998, time: task.reminderTime || '', label: task.name })),
-      ...dueTasks.map((task) => ({ kind: 'due', minutes: 9999, time: '截止', label: task.name })),
+      ...doTasks.map((task) => ({
+        kind: 'do',
+        color: taskUnifiedColor(task),
+        minutes: timeStringToMinutes(task.reminderTime) ?? 9998,
+        time: task.reminderTime || '',
+        label: task.name,
+      })),
+      ...dueTasks.map((task) => ({
+        kind: 'due',
+        color: '#e06c75',
+        minutes: 9999,
+        time: '截止',
+        label: task.name,
+      })),
     ].sort((a, b) => a.minutes - b.minutes || a.label.localeCompare(b.label, 'zh-Hant'));
 
     const hasEvent = dayEvents.length > 0;
@@ -3971,6 +4009,7 @@ function renderWeekStrip() {
       const chip = document.createElement('span');
       const label = `${entry.time ? `${entry.time} ` : ''}${entry.label}`;
       chip.className = `cal-mini-chip is-${entry.kind}`;
+      if (entry.color) chip.style.setProperty('--chip-color', entry.color);
       chip.textContent = label;
       chip.title = label;
       chip.dataset.tooltip = label;
@@ -3985,9 +4024,19 @@ function renderWeekStrip() {
 
     const dots = document.createElement('span');
     dots.className = 'cal-dots week-day-dots';
-    if (hasEvent) dots.append(Object.assign(document.createElement('i'), { className: 'week-dot cal-dot is-event' }));
-    if (hasDo) dots.append(Object.assign(document.createElement('i'), { className: 'week-dot cal-dot is-do' }));
-    if (hasDue) dots.append(Object.assign(document.createElement('i'), { className: 'week-dot cal-dot is-due' }));
+    const dotColors = [];
+    if (hasDue) dotColors.push('#e06c75');
+    if (hasEvent) dotColors.push('#78a0e5');
+    doTasks.forEach((t) => {
+      const c = taskUnifiedColor(t);
+      if (!dotColors.includes(c)) dotColors.push(c);
+    });
+    dotColors.slice(0, 5).forEach((color) => {
+      const dotEl = document.createElement('i');
+      dotEl.className = 'week-dot cal-dot';
+      dotEl.style.background = color;
+      dots.append(dotEl);
+    });
     btn.append(top, chips, dots);
     btn.addEventListener('click', () => { void selectPlannerDate(dateKey); });
     btn.addEventListener('dragover', (event) => {
@@ -4538,6 +4587,7 @@ function buildV2TaskCard(task, {
   const isUrgent = !isDone && (task.importance === 'high' || Boolean(dueCountdown?.urgent)
     || Boolean(task.plannedDate && task.plannedDate < taipeiDateKey()));
   card.className = `v2-task-card${isDone ? ' is-done' : ''}${task.isSubtask ? ' is-category-subtask' : ''}${isUrgent ? ' is-urgent' : ''}`;
+  card.style.setProperty('--card-accent', taskUnifiedColor(task));
   card.dataset.id = task.id;
   card.dataset.dragLabel = task.name || '待辦項目';
 
@@ -4799,7 +4849,7 @@ function syncTodayBucketModeUi() {
   if (toggleBtn) {
     toggleBtn.setAttribute('aria-pressed', String(todayBucketModeEnabled));
     toggleBtn.classList.toggle('is-accent', todayBucketModeEnabled);
-    toggleBtn.textContent = todayBucketModeEnabled ? '早中晚分區：開' : '早中晚分區：關';
+    toggleBtn.textContent = todayBucketModeEnabled ? '早中晚：開' : '早中晚：關';
   }
   const quickBucketSelect = document.querySelector('#today-quick-bucket');
   if (quickBucketSelect) {
@@ -5398,6 +5448,7 @@ function renderPlannerCategories() {
     const section = document.createElement('section');
     section.className = 'wb-category-block';
     section.dataset.categoryId = category.id;
+    section.dataset.tooltip = '點「+ 新增」或拖曳雜事至此建立項目';
     section.style.setProperty('--cat-color', category.color || '#a78bfa');
     section.addEventListener('dragover', (event) => {
       if (!draggedTaskIdV2) return;
@@ -5462,13 +5513,6 @@ function renderPlannerCategories() {
       createGroupForm.hidden = true;
     });
     section.append(createGroupForm);
-
-    if (!groups.length) {
-      const hint = document.createElement('p');
-      hint.className = 'wb-category-hint';
-      hint.textContent = '點「+ 新增」或拖曳雜事至此建立項目';
-      section.append(hint);
-    }
 
     groups.forEach((group) => {
       const row = document.createElement('article');
@@ -5571,13 +5615,13 @@ function renderPlannerCategories() {
   }
 }
 
-function openPlannerCategoryDialog(taskId) {
+function openPlannerCategoryDialog(taskId = null) {
   const dialog = document.querySelector('#wb-category-dialog');
   const input = document.querySelector('#wb-category-name');
-  const task = tasks.find((item) => item.id === taskId);
-  if (!dialog || !input || !task) return;
-  categoryDialogTaskId = taskId;
-  input.value = task.name;
+  if (!dialog || !input) return;
+  const task = taskId ? tasks.find((item) => item.id === taskId) : null;
+  categoryDialogTaskId = task ? task.id : null;
+  input.value = task ? task.name : '';
   selectedPlannerCategoryColor = '#a78bfa';
   document.querySelectorAll('[data-category-color]').forEach((button) => {
     button.classList.toggle('is-selected', button.dataset.categoryColor === selectedPlannerCategoryColor);
@@ -5705,17 +5749,11 @@ function renderMiscWorkbench() {
     }
     const sourceDot = document.createElement('span');
     sourceDot.className = `wb-misc-source-dot ${sourceBadgeClass(sourceName)}`;
+    sourceDot.style.background = taskUnifiedColor(task);
     sourceDot.setAttribute('aria-label', `來源：${sourceName}`);
     sourceDot.title = `來源：${sourceName}`;
     badges.append(sourceDot);
-    const sourceAccentMap = {
-      'is-daily': '#76bcb5',
-      'is-school': '#f59e0b',
-      'is-work': '#a78bfa',
-      'is-reminders': '#60a5fa',
-    };
-    const miscAccent = linkedCategory?.color || sourceAccentMap[sourceBadgeClass(sourceName)] || '#76bcb5';
-    if (!isUrgent) card.style.setProperty('--card-accent', miscAccent);
+    card.style.setProperty('--card-accent', taskUnifiedColor(task));
     card.append(check, titleWrap, badges);
     attachMobileLongPressDrag(card, task.id, null, targetList);
     return card;
@@ -6283,6 +6321,8 @@ function openAddEventModal(defaultDateKey) {
 document.querySelector('#open-add-event-modal')?.addEventListener('click', () => openAddEventModal(selectedDateKey));
 document.querySelector('#selected-day-add-event-btn')?.addEventListener('click', () => openAddEventModal(selectedDateKey));
 document.querySelector('#week-add-event-btn')?.addEventListener('click', () => openAddEventModal(selectedPlannerDateKey));
+document.querySelector('#timeline-add-event-btn')?.addEventListener('click', () => openAddEventModal(selectedPlannerDateKey));
+document.querySelector('#wb-new-cat-dropzone')?.addEventListener('click', () => openPlannerCategoryDialog(null));
 document.querySelector('#close-add-event-dialog')?.addEventListener('click', () => addEventDialog?.close());
 document.querySelector('#cancel-add-event')?.addEventListener('click', () => addEventDialog?.close());
 addEventDialog?.addEventListener('click', (e) => { if (e.target === addEventDialog) addEventDialog.close(); });
