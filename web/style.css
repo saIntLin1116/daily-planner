@@ -2711,9 +2711,14 @@ body.ui-v2 .v2-planned-pill {
 }
 body.ui-v2 .v2-planned-pill.is-category { border-color: #a78bfa50; background: #a78bfa16; color: #d4c7ff; }
 body.ui-v2 .v2-card-icon-action {
-  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 25px;
-  width: 25px; height: 25px; border: 0; border-radius: 7px; background: transparent;
-  color: var(--v2-text-muted); font: inherit; font-size: 12px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 26px;
+  width: 26px; height: 26px; padding: 0; margin: 0; border: 0; border-radius: 7px;
+  background: transparent; color: var(--v2-text-muted); font: inherit; font-size: 13px;
+  line-height: 1 !important; letter-spacing: 0 !important; vertical-align: middle; cursor: pointer;
+}
+body.ui-v2 .v2-card-icon-action svg {
+  display: block;
+  flex-shrink: 0;
 }
 body.ui-v2 .v2-card-icon-action:hover { background: #ffffff12; color: var(--v2-teal); }
 

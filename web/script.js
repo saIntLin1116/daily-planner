@@ -2775,16 +2775,23 @@ async function moveTaskToDate(task, dateKey = taipeiDateKey()) {
 }
 
 async function moveTaskToInbox(task) {
-  if (task.plannedDate && task.plannedDate < taipeiDateKey()) await ensureHistoricalSnapshot(task.plannedDate);
-  const taskRef = doc(db, 'users', currentUser.uid, 'tasks', task.id);
-  await updateDoc(taskRef, {
-    plannedDate: null,
-    todayOrder: null,
-    timelineAfterEventId: null,
-    timelineOrder: null,
-    timelineNowSide: null,
-    updatedAt: serverTimestamp(),
-  });
+  if (!currentUser || !task) return;
+  try {
+    if (task.plannedDate && task.plannedDate < taipeiDateKey()) await ensureHistoricalSnapshot(task.plannedDate);
+    const taskRef = doc(db, 'users', currentUser.uid, 'tasks', task.id);
+    await updateDoc(taskRef, {
+      plannedDate: null,
+      timeBucket: 'unassigned',
+      timeBucketLockedByWeb: false,
+      todayOrder: null,
+      timelineAfterEventId: null,
+      timelineOrder: null,
+      timelineNowSide: null,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.error('退回雜事清單失敗：', error.code || error.message);
+  }
 }
 
 function openTaskEditor(task) {
@@ -4577,6 +4584,26 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
   card.addEventListener('pointercancel', cleanupDrag);
 }
 
+function createCardSvgIcon(pathD) {
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('width', '13');
+  svg.setAttribute('height', '13');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.6');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  pathD.forEach((d) => {
+    const path = document.createElementNS(svgNS, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  });
+  return svg;
+}
+
 function buildV2TaskCard(task, {
   readOnly = false, dateKey = null, showPlanToday = false, showSource = false,
   draggable = false, showPlannedDate = false, showLinkedCategory = false,
@@ -4710,12 +4737,27 @@ function buildV2TaskCard(task, {
     actions.append(planBtn);
   }
   if (!readOnly) {
+    if (dateKey && task.plannedDate) {
+      const returnBtn = document.createElement('button');
+      returnBtn.type = 'button';
+      returnBtn.className = 'v2-card-icon-action is-return';
+      returnBtn.append(createCardSvgIcon(['M5.5 3.25L3 5.75L5.5 8.25', 'M3 5.75H9.5a3.5 3.5 0 0 1 0 7H7']));
+      returnBtn.setAttribute('aria-label', `將「${task.name}」退回雜事清單`);
+      returnBtn.dataset.tooltip = '退回雜事清單';
+      returnBtn.dataset.tooltipAlign = 'right';
+      returnBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        void moveTaskToInbox(task);
+      });
+      actions.append(returnBtn);
+    }
     const editBtn = document.createElement('button');
     editBtn.type = 'button';
     editBtn.className = 'v2-card-icon-action';
-    editBtn.textContent = '✎';
-    editBtn.title = '編輯待辦';
+    editBtn.append(createCardSvgIcon(['M11.4 2.6a1.4 1.4 0 0 1 2 2L5.3 12.7L2.3 13.5l.8-3z']));
     editBtn.setAttribute('aria-label', `編輯「${task.name}」`);
+    editBtn.dataset.tooltip = '編輯待辦';
+    editBtn.dataset.tooltipAlign = 'right';
     editBtn.addEventListener('click', (event) => {
       event.stopPropagation();
       openTaskEditor(task);
