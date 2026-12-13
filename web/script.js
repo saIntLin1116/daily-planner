@@ -1529,11 +1529,17 @@ function renderTasks() {
   const inboxTasks = getInboxTasks();
   const todayTasks = getTimelineTasks();
   const readOnly = plannerDayMode() === 'history';
+  const isMidDrag = Boolean(draggedTaskIdV2);
 
-  renderInboxV2(inboxTasks);
-  renderPlannerCategories();
-  renderMiscWorkbench();
-  renderTomorrowInboxPicker();
+  if (isMidDrag) {
+    deferredDragRenderNeeded = true;
+    parkActiveDraggedCardForRerender(todayList);
+  } else {
+    renderInboxV2(inboxTasks);
+    renderPlannerCategories();
+    renderMiscWorkbench();
+    renderTomorrowInboxPicker();
+  }
   updateCount(inboxCount, inboxTasks.length, '項未排程');
   inboxNavCount.textContent = String(inboxTasks.length);
   const drawerInboxCount = document.querySelector('#drawer-inbox-count');
@@ -1541,10 +1547,25 @@ function renderTasks() {
   inboxEmpty.hidden = inboxTasks.length > 0 || !currentUser;
 
   renderTodayTimeline();
-  renderWeekStrip();
+  if (isMidDrag) {
+    const existingSelectedCell = document.querySelector(`#week-strip-days .week-day-cell[data-date="${selectedPlannerDateKey}"]`);
+    if (existingSelectedCell) {
+      document.querySelectorAll('#week-strip-days .week-day-cell').forEach((cell) => {
+        const active = cell.dataset.date === selectedPlannerDateKey;
+        cell.classList.toggle('is-selected', active);
+        cell.setAttribute('aria-selected', String(active));
+      });
+    } else {
+      renderWeekStrip();
+    }
+  } else {
+    renderWeekStrip();
+  }
   renderDueAlertStrip();
-  renderCalendar();
-  renderCalendarDayTimeline();
+  if (!isMidDrag) {
+    renderCalendar();
+    renderCalendarDayTimeline();
+  }
 
   todayEmpty.hidden = todayTasks.length > 0 || !currentUser
     || (plannerDayMode() === 'history' && plannerHistoryLoading);
@@ -4364,6 +4385,22 @@ let draggedTaskIdV2 = null;
 let draggedDateKeyV2 = null;
 let draggedFromMiscV2 = false;
 let draggedTaskNameV2 = '';
+let deferredDragRenderNeeded = false;
+
+function parkActiveDraggedCardForRerender(container) {
+  if (!draggedTaskIdV2 || !container) return;
+  const draggingCard = container.querySelector('.v2-task-card.is-dragging');
+  if (!draggingCard) return;
+  let parking = document.querySelector('#v2-drag-parking');
+  if (!parking) {
+    parking = document.createElement('div');
+    parking.id = 'v2-drag-parking';
+    parking.setAttribute('aria-hidden', 'true');
+    parking.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0;pointer-events:none;width:1px;height:1px;overflow:hidden;';
+    document.body.append(parking);
+  }
+  parking.append(draggingCard);
+}
 let lastV2DragEndMs = 0;
 let springLoadTimer = null;
 let springLoadTargetDate = null;
@@ -4428,7 +4465,6 @@ function scheduleSpringLoad(el, dateKey, mode) {
       setSelectedDate(switchedDate, true);
     } else {
       void selectPlannerDate(switchedDate);
-      renderWeekStrip();
     }
     setV2DragBanner(true, `拖曳中：${getV2DraggedTaskName()} → 已切換至 ${switchedDate}，可放入時間線排序`);
   }, 700);
@@ -4451,11 +4487,18 @@ function resetV2DragState() {
   draggedFromMiscV2 = false;
   draggedTaskNameV2 = '';
   document.querySelector('#wb-col-misc')?.classList.remove('is-drag-passthrough');
+  document.querySelector('#v2-drag-parking')?.replaceChildren();
   lastV2DragEndMs = Date.now();
   setV2DragBanner(false);
   document.querySelectorAll('.timeline-bucket.is-drop-target, .week-day-cell.is-drop-target, .calendar-day.is-drop-target, .source-filter-pill.is-drop-target').forEach((el) => {
     el.classList.remove('is-drop-target');
   });
+  if (deferredDragRenderNeeded) {
+    deferredDragRenderNeeded = false;
+    window.setTimeout(() => {
+      if (!draggedTaskIdV2) renderTasks();
+    }, 0);
+  }
 }
 
 async function moveTaskToList(taskId, targetListName) {
