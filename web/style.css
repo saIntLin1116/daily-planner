@@ -1676,7 +1676,7 @@ body.ui-v2 .v2-task-card {
   background: var(--v2-surface-card);
   border: 1px solid rgba(123, 141, 166, 0.26);
   transition: border-color 0.15s, background 0.15s, box-shadow 0.15s, transform 0.15s;
-  touch-action: pan-y;
+  touch-action: pan-x pan-y;
 }
 body.ui-v2 .v2-task-card[draggable="true"] { cursor: grab; }
 body.ui-v2 .v2-task-card:hover {
@@ -3416,4 +3416,224 @@ body.ui-v2 .wb-left-stack.is-collapsed .wb-collapse-cats {
 body.ui-v2 .wb-col-cats[hidden],
 body.ui-v2 .wb-col-cats.is-collapsed {
   display: none !important;
+}
+
+/* ============================================================================
+   Task Card Swipe Track (Desktop inline + Mobile title-first horizontal swipe)
+   ============================================================================ */
+body.ui-v2 .inbox-groups,
+body.ui-v2 .inbox-group,
+body.ui-v2 .inbox-group-list,
+body.ui-v2 .day-buckets-timeline,
+body.ui-v2 .timeline-bucket,
+body.ui-v2 .bucket-items,
+body.ui-v2 .v2-timeline-slot,
+body.ui-v2 .wb-misc-list,
+body.ui-v2 .wb-misc-completed-list,
+body.ui-v2 .wb-subtasks {
+  min-width: 0;
+  max-width: 100%;
+}
+
+body.ui-v2 .v2-task-card,
+body.ui-v2 .wb-misc-item {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  touch-action: pan-x pan-y;
+}
+
+body.ui-v2 .v2-task-swipe-track {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+  gap: 8px;
+  overflow: hidden;
+}
+
+body.ui-v2 .v2-task-main-pane {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+body.ui-v2 .wb-misc-item .v2-task-main-pane {
+  flex: 1 1 0;
+}
+
+body.ui-v2 .v2-task-drawer-pane {
+  display: flex;
+  align-items: center;
+  flex: 1 0 auto;
+  gap: 8px;
+  min-width: 0;
+}
+
+body.ui-v2 .wb-misc-item .v2-task-drawer-pane {
+  flex: 0 0 auto;
+}
+
+body.ui-v2 .v2-task-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+body.ui-v2 .v2-task-drawer-pane .v2-card-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+body.ui-v2 .v2-swipe-cue,
+body.ui-v2 .wb-misc-mobile-actions,
+body.ui-v2 .wb-misc-mobile-source {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  body.ui-v2 .v2-task-card,
+  body.ui-v2 .wb-misc-item {
+    display: flex;
+    flex-wrap: nowrap !important;
+    align-items: center;
+    gap: 9px;
+    min-height: 44px;
+    padding: 8px 10px;
+    overflow: hidden;
+    touch-action: pan-x pan-y;
+  }
+
+  body.ui-v2 .v2-task-swipe-track {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    flex: 1 1 0;
+    min-width: 0;
+    gap: 10px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x pan-y;
+  }
+  body.ui-v2 .v2-task-swipe-track::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  body.ui-v2 .v2-task-main-pane,
+  body.ui-v2 .wb-misc-item .v2-task-main-pane {
+    flex: 0 0 100% !important;
+    width: 100%;
+    min-width: 100%;
+    max-width: 100%;
+    scroll-snap-align: start;
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+
+  body.ui-v2 .v2-task-main-pane .v2-task-title-row {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  body.ui-v2 .v2-task-card .v2-task-title,
+  body.ui-v2 .wb-misc-item .wb-misc-title {
+    display: -webkit-box !important;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+    font-size: 13.5px !important;
+    line-height: 1.4;
+    min-width: 0 !important;
+    max-width: 100%;
+    flex: 1 1 auto;
+  }
+
+  body.ui-v2 .v2-swipe-cue {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 12px;
+    color: rgba(159, 178, 201, 0.5);
+    font-size: 14px;
+    line-height: 1;
+    user-select: none;
+    pointer-events: none;
+    transition: opacity 0.16s ease, transform 0.16s ease;
+  }
+  body.ui-v2 .v2-task-card.is-swiped .v2-swipe-cue {
+    opacity: 0.25;
+    transform: rotate(180deg);
+  }
+
+  body.ui-v2 .v2-task-drawer-pane,
+  body.ui-v2 .wb-misc-item .v2-task-drawer-pane {
+    flex: 0 0 auto !important;
+    display: inline-flex !important;
+    align-items: center;
+    gap: 7px;
+    padding: 1px 2px 1px 8px;
+    border-left: 1px solid rgba(255, 255, 255, 0.11);
+    white-space: nowrap;
+  }
+
+  body.ui-v2 .v2-task-pills,
+  body.ui-v2 .wb-misc-badges {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+  }
+
+  body.ui-v2 .v2-task-pills .v2-inline-note {
+    max-width: 96px;
+  }
+
+  body.ui-v2 .v2-task-drawer-pane .v2-card-actions {
+    margin-left: 0;
+    gap: 6px;
+    scroll-snap-align: end;
+  }
+
+  body.ui-v2 .v2-task-card .v2-card-icon-action {
+    opacity: 1 !important;
+    flex: 0 0 30px;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #dbe6f5;
+  }
+
+  body.ui-v2 .wb-misc-mobile-actions,
+  body.ui-v2 .wb-misc-mobile-source {
+    display: inline-flex !important;
+  }
+
+  body.ui-v2 .wb-misc-item .wb-misc-source-dot {
+    display: none;
+  }
 }

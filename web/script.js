@@ -4390,7 +4390,9 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
       draggedTaskNameV2 = '';
       setV2DragBanner(false);
       card.classList.remove('is-dragging');
-      card.style.touchAction = 'pan-y';
+      card.style.touchAction = '';
+      const swipeTrack = card.querySelector('.v2-task-swipe-track');
+      if (swipeTrack) swipeTrack.style.overflowX = '';
       if (hoveredBucketEl) hoveredBucketEl.classList.remove('is-drop-target');
       hoveredBucketEl = null;
       hoveredDropIntent = null;
@@ -4412,6 +4414,8 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
       draggedTaskNameV2 = tasks.find((task) => task.id === taskId)?.name || '待辦項目';
       card.classList.add('is-dragging');
       card.style.touchAction = 'none';
+      const swipeTrack = card.querySelector('.v2-task-swipe-track');
+      if (swipeTrack) swipeTrack.style.overflowX = 'hidden';
       setV2DragBanner(true, `拖曳中：${getV2DraggedTaskName()} → 拖至日期、時間線或分類`);
       try { card.setPointerCapture(e.pointerId); } catch {}
       if (navigator.vibrate) navigator.vibrate(15);
@@ -4608,6 +4612,19 @@ function createCardSvgIcon(pathD) {
   return svg;
 }
 
+function attachSwipeDrawerBehavior(card, swipeTrack) {
+  if (!card || !swipeTrack) return;
+  let lastScrollLeft = 0;
+  swipeTrack.addEventListener('scroll', () => {
+    const currentLeft = swipeTrack.scrollLeft;
+    if (Math.abs(currentLeft - lastScrollLeft) > 2) {
+      card._lastSwipeAt = Date.now();
+    }
+    lastScrollLeft = currentLeft;
+    card.classList.toggle('is-swiped', currentLeft > 12);
+  }, { passive: true });
+}
+
 function buildV2TaskCard(task, {
   readOnly = false, dateKey = null, showPlanToday = false, showSource = false,
   draggable = false, showPlannedDate = false, showLinkedCategory = false,
@@ -4638,17 +4655,6 @@ function buildV2TaskCard(task, {
     });
   }
 
-  if (!readOnly) {
-    card.title = dateKey
-      ? '點擊開啟編輯，按住可拖移時段或跨日'
-      : '點擊開啟編輯，按住可拖移至月曆、時間線或分類';
-    card.addEventListener('click', (e) => {
-      if (e.target.closest('button, input, a')) return;
-      if (Date.now() - lastV2DragEndMs < 250) return;
-      openTaskEditor(task);
-    });
-  }
-
   const checkBtn = document.createElement('button');
   checkBtn.type = 'button';
   checkBtn.className = `v2-task-check${isDone ? ' is-done' : ''}`;
@@ -4661,8 +4667,11 @@ function buildV2TaskCard(task, {
     else await saveTaskStatus(task, 'done', dateKey ? 'today' : 'inbox');
   });
 
+  const swipeTrack = document.createElement('div');
+  swipeTrack.className = 'v2-task-swipe-track';
+
   const copy = document.createElement('div');
-  copy.className = 'v2-task-copy';
+  copy.className = 'v2-task-copy v2-task-main-pane';
 
   const titleRow = document.createElement('div');
   titleRow.className = 'v2-task-title-row';
@@ -4670,13 +4679,17 @@ function buildV2TaskCard(task, {
   title.className = `v2-task-title${isDone ? ' is-done' : ''}`;
   title.textContent = task.name;
   titleRow.append(title);
+  copy.append(titleRow);
+
+  const pillsWrap = document.createElement('div');
+  pillsWrap.className = 'v2-task-pills';
 
   if (showSource && (task.externalListName || 'Daily')) {
     const srcPill = document.createElement('span');
     const sourceName = task.externalListName || 'Daily';
     srcPill.className = `v2-source-pill ${sourceBadgeClass(sourceName)}`;
     srcPill.textContent = sourceName;
-    titleRow.append(srcPill);
+    pillsWrap.append(srcPill);
   }
   if (task.dueDate) {
     const cd = dueCountdown;
@@ -4685,27 +4698,27 @@ function buildV2TaskCard(task, {
       duePill.className = `v2-due-pill${cd.urgent ? '' : ' is-safe'}`;
       duePill.textContent = `${task.dueDate.slice(5).split('-').map(Number).join('/')} 截止`;
       duePill.title = cd.text;
-      titleRow.append(duePill);
+      pillsWrap.append(duePill);
     }
   }
   if (task.reminderTime) {
     const timePill = document.createElement('span');
     timePill.className = 'v2-time-pill';
     timePill.textContent = task.reminderTime;
-    titleRow.append(timePill);
+    pillsWrap.append(timePill);
   }
   if (Number.isFinite(task.estimatedMinutes) && task.estimatedMinutes > 0) {
     const estimatePill = document.createElement('span');
     estimatePill.className = 'v2-time-pill v2-estimate-pill';
     estimatePill.textContent = `${task.estimatedMinutes} 分`;
-    titleRow.append(estimatePill);
+    pillsWrap.append(estimatePill);
   }
   if (showPlannedDate && task.plannedDate) {
     const plannedPill = document.createElement('span');
     plannedPill.className = 'v2-planned-pill';
     plannedPill.textContent = task.plannedDate.slice(5).split('-').map(Number).join('/');
     plannedPill.title = `安排日期：${task.plannedDate}`;
-    titleRow.append(plannedPill);
+    pillsWrap.append(plannedPill);
   }
   if (showLinkedCategory) {
     const group = plannerGroupsForTask(task.id)[0];
@@ -4714,7 +4727,7 @@ function buildV2TaskCard(task, {
       const categoryPill = document.createElement('span');
       categoryPill.className = 'v2-planned-pill is-category';
       categoryPill.textContent = categoryName;
-      titleRow.append(categoryPill);
+      pillsWrap.append(categoryPill);
     }
   }
   const metaParts = [];
@@ -4726,9 +4739,8 @@ function buildV2TaskCard(task, {
     const metaText = document.createElement('span');
     metaText.className = 'v2-meta-text v2-inline-note';
     metaText.textContent = metaParts.join('、');
-    titleRow.append(metaText);
+    pillsWrap.append(metaText);
   }
-  copy.append(titleRow);
 
   const actions = document.createElement('div');
   actions.className = 'v2-card-actions';
@@ -4737,11 +4749,14 @@ function buildV2TaskCard(task, {
     planBtn.type = 'button';
     planBtn.className = 'pill-btn is-accent';
     planBtn.textContent = '排入今日';
-    planBtn.addEventListener('click', () => { void moveTaskToDate(task, taipeiDateKey()); });
+    planBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      void moveTaskToDate(task, taipeiDateKey());
+    });
     actions.append(planBtn);
   }
   if (!readOnly) {
-    if (dateKey && task.plannedDate) {
+    if ((dateKey || showPlannedDate) && task.plannedDate) {
       const returnBtn = document.createElement('button');
       returnBtn.type = 'button';
       returnBtn.className = 'v2-card-icon-action is-return';
@@ -4769,8 +4784,42 @@ function buildV2TaskCard(task, {
     actions.append(editBtn);
   }
 
-  card.append(checkBtn, copy);
-  if (actions.children.length) card.append(actions);
+  const hasDrawerContent = pillsWrap.children.length > 0 || actions.children.length > 0;
+  if (hasDrawerContent) {
+    const swipeCue = document.createElement('span');
+    swipeCue.className = 'v2-swipe-cue';
+    swipeCue.setAttribute('aria-hidden', 'true');
+    swipeCue.textContent = '‹';
+    copy.append(swipeCue);
+
+    const drawer = document.createElement('div');
+    drawer.className = 'v2-task-drawer-pane';
+    if (pillsWrap.children.length) drawer.append(pillsWrap);
+    if (actions.children.length) drawer.append(actions);
+    swipeTrack.append(copy, drawer);
+  } else {
+    swipeTrack.append(copy);
+  }
+
+  attachSwipeDrawerBehavior(card, swipeTrack);
+
+  if (!readOnly) {
+    card.title = dateKey
+      ? '點擊開啟編輯，按住可拖移時段或跨日'
+      : '點擊開啟編輯，按住可拖移至月曆、時間線或分類';
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('button, input, a')) return;
+      if (Date.now() - lastV2DragEndMs < 250) return;
+      if (Date.now() - (card._lastSwipeAt || 0) < 280) return;
+      if (swipeTrack.scrollLeft > 16) {
+        swipeTrack.scrollTo({ left: 0, behavior: 'smooth' });
+        return;
+      }
+      openTaskEditor(task);
+    });
+  }
+
+  card.append(checkBtn, swipeTrack);
   return card;
 }
 
@@ -5751,6 +5800,12 @@ function renderMiscWorkbench() {
     });
     card.addEventListener('click', (event) => {
       if (event.target.closest('button, input, a') || Date.now() - lastV2DragEndMs < 250) return;
+      if (Date.now() - (card._lastSwipeAt || 0) < 280) return;
+      const track = card.querySelector('.v2-task-swipe-track');
+      if (track && track.scrollLeft > 16) {
+        track.scrollTo({ left: 0, behavior: 'smooth' });
+        return;
+      }
       openTaskEditor(task);
     });
 
@@ -5764,8 +5819,11 @@ function renderMiscWorkbench() {
       else await saveTaskStatus(task, 'done', task.plannedDate ? 'today' : 'inbox');
     });
 
+    const swipeTrack = document.createElement('div');
+    swipeTrack.className = 'v2-task-swipe-track';
+
     const titleWrap = document.createElement('div');
-    titleWrap.className = 'wb-misc-title-wrapper';
+    titleWrap.className = 'wb-misc-title-wrapper v2-task-main-pane';
     const title = document.createElement('span');
     title.className = `wb-misc-title${isDone ? ' is-done' : ''}`;
     title.textContent = task.name || '未命名待辦';
@@ -5777,7 +5835,14 @@ function renderMiscWorkbench() {
     const tooltip = tooltipParts.join(' · ');
     titleWrap.title = tooltip;
     title.title = tooltip;
-    titleWrap.append(title);
+    const swipeCue = document.createElement('span');
+    swipeCue.className = 'v2-swipe-cue';
+    swipeCue.setAttribute('aria-hidden', 'true');
+    swipeCue.textContent = '‹';
+    titleWrap.append(title, swipeCue);
+
+    const drawer = document.createElement('div');
+    drawer.className = 'v2-task-drawer-pane';
 
     const badges = document.createElement('span');
     badges.className = 'wb-misc-badges';
@@ -5794,6 +5859,11 @@ function renderMiscWorkbench() {
       catTag.title = `分類：${linkedCategory.name}`;
       badges.append(catTag);
     }
+    const mobileSourcePill = document.createElement('span');
+    mobileSourcePill.className = `v2-source-pill wb-misc-mobile-source ${sourceBadgeClass(sourceName)}`;
+    mobileSourcePill.textContent = sourceName;
+    badges.append(mobileSourcePill);
+
     if (dateKey) {
       const dateBadge = document.createElement('span');
       dateBadge.className = `wb-misc-date${task.plannedDate ? '' : ' is-due'}`;
@@ -5807,8 +5877,38 @@ function renderMiscWorkbench() {
     sourceDot.setAttribute('aria-label', `來源：${sourceName}`);
     sourceDot.title = `來源：${sourceName}`;
     badges.append(sourceDot);
+
+    const miscActions = document.createElement('div');
+    miscActions.className = 'v2-card-actions wb-misc-mobile-actions';
+    if (task.plannedDate) {
+      const returnBtn = document.createElement('button');
+      returnBtn.type = 'button';
+      returnBtn.className = 'v2-card-icon-action is-return';
+      returnBtn.append(createCardSvgIcon(['M5.5 3.25L3 5.75L5.5 8.25', 'M3 5.75H9.5a3.5 3.5 0 0 1 0 7H7']));
+      returnBtn.setAttribute('aria-label', `取消「${task.name}」的日期安排`);
+      returnBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        void moveTaskToInbox(task);
+      });
+      miscActions.append(returnBtn);
+    }
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'v2-card-icon-action';
+    editBtn.append(createCardSvgIcon(['M11.4 2.6a1.4 1.4 0 0 1 2 2L5.3 12.7L2.3 13.5l.8-3z']));
+    editBtn.setAttribute('aria-label', `編輯「${task.name}」`);
+    editBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openTaskEditor(task);
+    });
+    miscActions.append(editBtn);
+
+    drawer.append(badges, miscActions);
+    swipeTrack.append(titleWrap, drawer);
+    attachSwipeDrawerBehavior(card, swipeTrack);
+
     card.style.setProperty('--card-accent', taskUnifiedColor(task));
-    card.append(check, titleWrap, badges);
+    card.append(check, swipeTrack);
     attachMobileLongPressDrag(card, task.id, null, targetList);
     return card;
   };

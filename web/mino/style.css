@@ -2578,3 +2578,100 @@ body.mino-is-dragging .slot-edge-hint {
   white-space: nowrap !important;
   flex-shrink: 0;
 }
+
+/* Mobile swipe-to-reveal drawer for Mino timeline task cards */
+.mino-swipe-track {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+  gap: 8px;
+}
+.mino-swipe-main-wrap {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 6px;
+}
+.mino-swipe-drawer {
+  display: flex;
+  align-items: center;
+  flex: 1 0 auto;
+  gap: 8px;
+  min-width: 0;
+}
+.mino-swipe-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.mino-swipe-drawer .tl-card-actions {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+.mino-swipe-cue {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .tl-card {
+    overflow: hidden;
+    touch-action: pan-x pan-y;
+  }
+  .mino-swipe-track {
+    flex-wrap: nowrap;
+    gap: 10px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x pan-y;
+  }
+  .mino-swipe-track::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+  .mino-swipe-main-wrap {
+    flex: 0 0 100%;
+    width: 100%;
+    min-width: 100%;
+    scroll-snap-align: start;
+    justify-content: space-between;
+  }
+  .mino-swipe-cue {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 12px;
+    color: rgba(159, 178, 201, 0.5);
+    font-size: 14px;
+    line-height: 1;
+    user-select: none;
+    pointer-events: none;
+    transition: opacity 0.16s ease, transform 0.16s ease;
+  }
+  .tl-card.is-swiped .mino-swipe-cue {
+    opacity: 0.25;
+    transform: rotate(180deg);
+  }
+  .mino-swipe-drawer {
+    flex: 0 0 auto;
+    gap: 7px;
+    padding-left: 8px;
+    border-left: 1px solid rgba(255, 255, 255, 0.11);
+    white-space: nowrap;
+  }
+  .mino-swipe-pills {
+    scroll-snap-align: start;
+  }
+  .mino-swipe-drawer .tl-card-actions {
+    margin-left: 0;
+    gap: 5px;
+    scroll-snap-align: end;
+  }
+}

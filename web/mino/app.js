@@ -1455,35 +1455,54 @@ function renderTimeline() {
         await store.toggleTaskDone(task);
       });
 
+      const swipeTrack = document.createElement('div');
+      swipeTrack.className = 'mino-swipe-track';
+
       const copy = document.createElement('div');
-      copy.className = 'tl-card-body';
+      copy.className = 'tl-card-body mino-swipe-main';
 
       const titleRow = document.createElement('div');
       titleRow.className = 'tl-card-title-row';
 
+      let subjectBadge = null;
       if (exam && !task.isParentSchedule) {
-        const badge = document.createElement('span');
-        badge.className = 'tl-subject-badge';
-        badge.style.setProperty('--badge-color', exam.color || '#a78bfa');
-        badge.textContent = exam.title;
-        titleRow.append(badge);
+        subjectBadge = document.createElement('span');
+        subjectBadge.className = 'tl-subject-badge';
+        subjectBadge.style.setProperty('--badge-color', exam.color || '#a78bfa');
+        subjectBadge.textContent = exam.title;
       } else if (cat && !exam) {
-        const badge = document.createElement('span');
-        badge.className = 'tl-subject-badge';
-        badge.style.setProperty('--badge-color', cat.color || '#76bcb5');
-        badge.textContent = cat.name;
-        titleRow.append(badge);
+        subjectBadge = document.createElement('span');
+        subjectBadge.className = 'tl-subject-badge';
+        subjectBadge.style.setProperty('--badge-color', cat.color || '#76bcb5');
+        subjectBadge.textContent = cat.name;
       } else if (task.minoBucket === 'misc') {
-        const badge = document.createElement('span');
-        badge.className = 'tl-subject-badge is-misc-badge';
-        badge.textContent = '雜事';
-        titleRow.append(badge);
+        subjectBadge = document.createElement('span');
+        subjectBadge.className = 'tl-subject-badge is-misc-badge';
+        subjectBadge.textContent = '雜事';
       }
 
       const nameEl = document.createElement('span');
       nameEl.className = 'tl-card-title';
       nameEl.textContent = task.name;
       titleRow.append(nameEl);
+
+      copy.append(titleRow);
+
+      if (task.note) {
+        const noteEl = document.createElement('p');
+        noteEl.className = 'tl-card-note';
+        noteEl.textContent = task.note;
+        copy.append(noteEl);
+      }
+
+      const swipeCue = document.createElement('span');
+      swipeCue.className = 'mino-swipe-cue';
+      swipeCue.setAttribute('aria-hidden', 'true');
+      swipeCue.textContent = '‹';
+
+      const mainWrap = document.createElement('div');
+      mainWrap.className = 'mino-swipe-main-wrap';
+      mainWrap.append(copy, swipeCue);
 
       // Estimated duration pill (clickable to quick-edit duration)
       const durBtn = document.createElement('button');
@@ -1496,16 +1515,11 @@ function renderTimeline() {
         e.stopPropagation();
         openTaskModal(task, true);
       });
-      titleRow.append(durBtn);
 
-      copy.append(titleRow);
-
-      if (task.note) {
-        const noteEl = document.createElement('p');
-        noteEl.className = 'tl-card-note';
-        noteEl.textContent = task.note;
-        copy.append(noteEl);
-      }
+      const pillsWrap = document.createElement('div');
+      pillsWrap.className = 'mino-swipe-pills';
+      if (subjectBadge) pillsWrap.append(subjectBadge);
+      pillsWrap.append(durBtn);
 
       const actions = document.createElement('div');
       actions.className = 'tl-card-actions';
@@ -1532,13 +1546,31 @@ function renderTimeline() {
 
       actions.append(unscheduleBtn, editBtn);
 
+      const drawer = document.createElement('div');
+      drawer.className = 'mino-swipe-drawer';
+      drawer.append(pillsWrap, actions);
+
+      swipeTrack.append(mainWrap, drawer);
+      let lastScrollLeft = 0;
+      swipeTrack.addEventListener('scroll', () => {
+        const cur = swipeTrack.scrollLeft;
+        if (Math.abs(cur - lastScrollLeft) > 2) card._lastSwipeAt = Date.now();
+        lastScrollLeft = cur;
+        card.classList.toggle('is-swiped', cur > 12);
+      }, { passive: true });
+
       card.addEventListener('click', (e) => {
         if (e.target.closest('button')) return;
         if (dragController.wasRecentlyDragging()) return;
+        if (Date.now() - (card._lastSwipeAt || 0) < 280) return;
+        if (swipeTrack.scrollLeft > 16) {
+          swipeTrack.scrollTo({ left: 0, behavior: 'smooth' });
+          return;
+        }
         openTaskModal(task);
       });
 
-      card.append(handle, check, copy, actions);
+      card.append(handle, check, swipeTrack);
       return card;
     }
 
