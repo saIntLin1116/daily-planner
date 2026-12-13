@@ -3768,3 +3768,68 @@ body.ui-v2 .v2-importance-mark.is-medium {
 body.ui-v2 .v2-importance-mark.is-low {
   color: #38bdf8;
 }
+
+/* --- Keep Misc Exclamation Mark + Title Inline & Desktop Actions Accessible --- */
+body.ui-v2 .wb-misc-title-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+body.ui-v2 .wb-misc-title-wrapper .v2-importance-mark {
+  margin-right: 0;
+}
+
+body.ui-v2 .wb-misc-item:hover .wb-misc-mobile-actions,
+body.ui-v2 .wb-misc-item.is-selected-highlight .wb-misc-mobile-actions,
+body.ui-v2 .wb-misc-item:focus-within .wb-misc-mobile-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+body.ui-v2 .wb-misc-item.is-selected-highlight {
+  border-color: rgba(118, 188, 181, 0.78);
+  background: rgba(118, 188, 181, 0.14);
+  box-shadow: 0 0 0 1px rgba(118, 188, 181, 0.35), 0 6px 18px rgba(118, 188, 181, 0.16);
+}
+
+/* --- Week Calendar Show-Tasks Toggle & Misc Task Highlight Mode --- */
+body.ui-v2 .week-tasks-toggle.is-active {
+  border-color: rgba(118, 188, 181, 0.58);
+  background: rgba(118, 188, 181, 0.18);
+  color: #dff7f4;
+}
+
+body.ui-v2 .week-strip-days.is-highlight-mode .week-day-cell.is-task-dimmed {
+  opacity: 0.32;
+  filter: saturate(0.45);
+  transition: opacity 0.18s ease, filter 0.18s ease, transform 0.18s ease;
+}
+
+body.ui-v2 .week-strip-days.is-highlight-mode .week-day-cell.is-task-highlighted {
+  border: 1.5px solid #76bcb5;
+  background: rgba(118, 188, 181, 0.18);
+  box-shadow: 0 0 0 1px rgba(118, 188, 181, 0.35), 0 8px 20px rgba(118, 188, 181, 0.22);
+  opacity: 1;
+}
+
+body.ui-v2 .week-strip-days.is-highlight-mode .cal-mini-chip.is-dimmed-chip {
+  opacity: 0.22;
+}
+
+body.ui-v2 .week-strip-days.is-highlight-mode .cal-mini-chip.is-highlighted-chip {
+  opacity: 1;
+  background: rgba(118, 188, 181, 0.34);
+  border-left-width: 3px;
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 0 10px rgba(118, 188, 181, 0.35);
+}
+
+/* --- Mobile Misc Drawer Touch-Drag Passthrough --- */
+body.ui-v2 .wb-col-misc.is-mobile-open.is-drag-passthrough {
+  opacity: 0.06;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}

@@ -320,6 +320,39 @@ let stopPlannerCategoriesListener = null;
 let stopPlannerGroupsListener = null;
 let seededPlannerCategoriesUid = null;
 let activeMiscFilter = 'all';
+const WEEK_CALENDAR_SHOW_TASKS_KEY = 'dailyPlannerWeekShowTasks';
+let showTasksInWeekCalendar = (() => {
+  try {
+    return window.localStorage.getItem(WEEK_CALENDAR_SHOW_TASKS_KEY) !== '0';
+  } catch {
+    return true;
+  }
+})();
+let highlightedMiscTaskId = null;
+function setShowTasksInWeekCalendar(nextValue) {
+  showTasksInWeekCalendar = Boolean(nextValue);
+  try {
+    window.localStorage.setItem(WEEK_CALENDAR_SHOW_TASKS_KEY, showTasksInWeekCalendar ? '1' : '0');
+  } catch {
+    // Ignore storage errors.
+  }
+  renderWeekStrip();
+}
+function toggleHighlightedMiscTask(taskId) {
+  if (!taskId) {
+    highlightedMiscTaskId = null;
+  } else if (highlightedMiscTaskId === taskId) {
+    highlightedMiscTaskId = null;
+  } else {
+    highlightedMiscTaskId = taskId;
+    if (weekCalendarMode === 'off') {
+      weekCalendarMode = '7d';
+      try { window.localStorage.setItem(WEEK_CALENDAR_MODE_KEY, '7d'); } catch {}
+    }
+  }
+  renderWeekStrip();
+  renderMiscWorkbench();
+}
 const TASK_SORT_MODE_KEY = 'dailyPlannerTaskSortMode';
 const VALID_TASK_SORT_MODES = new Set(['smart', 'importance', 'date']);
 let activeTaskSortMode = (() => {
@@ -1165,9 +1198,44 @@ function setSignedOutView(message = '請使用 Google 登入以查看個人資�
   renderSchedules();
 }
 
+function getTaskPlannedDates(task) {
+  const dates = new Set();
+  if (Array.isArray(task?.plannedDates)) {
+    task.plannedDates.forEach((d) => {
+      if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) dates.add(d);
+    });
+  }
+  if (typeof task?.plannedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(task.plannedDate)) {
+    dates.add(task.plannedDate);
+  }
+  return [...dates].sort();
+}
+
+function isTaskPlannedOnDate(task, dateKey) {
+  if (!dateKey) return false;
+  return getTaskPlannedDates(task).includes(dateKey);
+}
+
+function pickPrimaryPlannedDate(dates, todayKey = taipeiDateKey()) {
+  if (!dates.length) return null;
+  if (dates.includes(todayKey)) return todayKey;
+  const upcoming = dates.find((d) => d >= todayKey);
+  return upcoming || dates[0];
+}
+
+function buildPlannedDatesPatch(nextDates, todayKey = taipeiDateKey()) {
+  const clean = [...new Set(
+    (nextDates || []).filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)),
+  )].sort();
+  return {
+    plannedDates: clean,
+    plannedDate: pickPrimaryPlannedDate(clean, todayKey),
+  };
+}
+
 function getTasksForDate(dateKey, includeDone = false) {
   return tasks
-    .filter((task) => task.plannedDate === dateKey && (includeDone || task.status !== 'done'))
+    .filter((task) => isTaskPlannedOnDate(task, dateKey) && (includeDone || task.status !== 'done'))
     .sort((a, b) => {
       const aHasOrder = Number.isFinite(a.todayOrder);
       const bHasOrder = Number.isFinite(b.todayOrder);
@@ -1229,15 +1297,16 @@ function createImportanceMark(task) {
   return mark;
 }
 
-function getTaskEffectiveDate(task) {
-  return task?.plannedDate || task?.dueDate || '';
+function getTaskEffectiveDate(task, todayKey = taipeiDateKey()) {
+  const planned = pickPrimaryPlannedDate(getTaskPlannedDates(task), todayKey);
+  return planned || task?.dueDate || '';
 }
 
 function compareMiscAndInboxTasks(a, b, todayKey = taipeiDateKey(), sortMode = activeTaskSortMode) {
   const aImp = getTaskImportanceRank(a);
   const bImp = getTaskImportanceRank(b);
-  const aDate = getTaskEffectiveDate(a);
-  const bDate = getTaskEffectiveDate(b);
+  const aDate = getTaskEffectiveDate(a, todayKey);
+  const bDate = getTaskEffectiveDate(b, todayKey);
 
   if (sortMode === 'importance') {
     if (aImp !== bImp) return bImp - aImp;
@@ -1250,8 +1319,8 @@ function compareMiscAndInboxTasks(a, b, todayKey = taipeiDateKey(), sortMode = a
     return getCreatedTime(b) - getCreatedTime(a) || (a.id || '').localeCompare(b.id || '');
   }
 
-  const aIsToday = a.plannedDate === todayKey || a.dueDate === todayKey;
-  const bIsToday = b.plannedDate === todayKey || b.dueDate === todayKey;
+  const aIsToday = isTaskPlannedOnDate(a, todayKey) || a.dueDate === todayKey;
+  const bIsToday = isTaskPlannedOnDate(b, todayKey) || b.dueDate === todayKey;
 
   const getTier = (isToday, imp, date) => {
     if (isToday) return 0;
@@ -2195,7 +2264,7 @@ function renderCalendar() {
     const dateKey = makeDateKey(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
     const isCurrentMonth = date.getUTCMonth() === calendarMonth;
     const dayEvents = eventsForDate(dateKey);
-    const dayDoTasks = tasks.filter((t) => t.status !== 'done' && t.plannedDate === dateKey);
+    const dayDoTasks = tasks.filter((t) => t.status !== 'done' && isTaskPlannedOnDate(t, dateKey));
     const dayDueTasks = tasks.filter((t) => t.status !== 'done' && t.dueDate === dateKey);
 
     const cell = document.createElement('button');
@@ -2877,8 +2946,9 @@ async function moveTaskToDate(task, dateKey = taipeiDateKey()) {
     ? item.timelineOrder
     : (Number.isFinite(item.todayOrder) ? item.todayOrder : 0));
   const timelineOrder = placement && existingOrders.length ? Math.min(...existingOrders) - 1 : 0;
+  const nextDates = [...new Set([...getTaskPlannedDates(task), dateKey])];
   await updateDoc(taskRef, {
-    plannedDate: dateKey,
+    ...buildPlannedDatesPatch(nextDates),
     todayOrder: targetOrder,
     timelineAfterEventId: placement?.eventId || null,
     timelineOrder: placement ? timelineOrder : targetOrder,
@@ -2887,19 +2957,25 @@ async function moveTaskToDate(task, dateKey = taipeiDateKey()) {
   });
 }
 
-async function moveTaskToInbox(task) {
+async function moveTaskToInbox(task, specificDateKey = null) {
   if (!currentUser || !task) return;
   try {
     if (task.plannedDate && task.plannedDate < taipeiDateKey()) await ensureHistoricalSnapshot(task.plannedDate);
     const taskRef = doc(db, 'users', currentUser.uid, 'tasks', task.id);
+    const remainingDates = specificDateKey
+      ? getTaskPlannedDates(task).filter((d) => d !== specificDateKey)
+      : [];
+    const datePatch = buildPlannedDatesPatch(remainingDates);
     await updateDoc(taskRef, {
-      plannedDate: null,
-      timeBucket: 'unassigned',
-      timeBucketLockedByWeb: false,
-      todayOrder: null,
-      timelineAfterEventId: null,
-      timelineOrder: null,
-      timelineNowSide: null,
+      ...datePatch,
+      ...(remainingDates.length === 0 ? {
+        timeBucket: 'unassigned',
+        timeBucketLockedByWeb: false,
+        todayOrder: null,
+        timelineAfterEventId: null,
+        timelineOrder: null,
+        timelineNowSide: null,
+      } : {}),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -3538,6 +3614,15 @@ editForm.addEventListener('submit', async (event) => {
     const nextListName = editListSelect?.value || editingTask?.externalListName || null;
     const nextReminderTime = editTimeInput?.value ? editTimeInput.value.slice(0, 5) : null;
     const nextPlannedDate = editPlannedInput ? (editPlannedInput.value || null) : (editingTask?.plannedDate ?? null);
+    const existingDates = getTaskPlannedDates(editingTask);
+    let nextDates = existingDates;
+    if (!nextPlannedDate) {
+      nextDates = [];
+    } else if (nextPlannedDate !== (editingTask?.plannedDate || null)) {
+      const withoutOld = existingDates.filter((d) => d !== editingTask?.plannedDate);
+      nextDates = [...new Set([...withoutOld, nextPlannedDate])];
+    }
+    const plannedPatch = buildPlannedDatesPatch(nextDates);
     let nextBucket = editBucketSelect ? (editBucketSelect.value || 'unassigned') : resolveTaskBucket(editingTask);
     const bucketManuallyChanged = nextBucket !== resolveTaskBucket(editingTask);
     if (!bucketManuallyChanged && nextReminderTime && nextReminderTime !== (editingTask?.reminderTime || null)) {
@@ -3548,7 +3633,7 @@ editForm.addEventListener('submit', async (event) => {
       importance: importanceLabels[editImportance.value] ? editImportance.value : 'none',
       ...(nextListName ? { externalListName: nextListName } : {}),
       reminderTime: nextReminderTime,
-      plannedDate: nextPlannedDate,
+      ...plannedPatch,
       timeBucket: nextBucket,
       timeBucketLockedByWeb: bucketManuallyChanged ? true : Boolean(editingTask?.timeBucketLockedByWeb),
       dueDate: editDueDate.value || null,
@@ -4038,6 +4123,18 @@ function renderWeekStrip() {
   if (prevButton) prevButton.dataset.tooltip = `前一${navUnit}`;
   if (nextButton) nextButton.dataset.tooltip = `下一${navUnit}`;
 
+  const showTasksToggle = document.querySelector('#week-show-tasks-toggle');
+  if (showTasksToggle) {
+    showTasksToggle.classList.toggle('is-active', showTasksInWeekCalendar);
+    showTasksToggle.setAttribute('aria-pressed', String(showTasksInWeekCalendar));
+  }
+  const highlightedTask = highlightedMiscTaskId
+    ? tasks.find((t) => t.id === highlightedMiscTaskId && t.status !== 'done') || null
+    : null;
+  if (highlightedMiscTaskId && !highlightedTask) highlightedMiscTaskId = null;
+  panel.classList.toggle('is-highlight-mode', Boolean(highlightedTask));
+  container.classList.toggle('is-highlight-mode', Boolean(highlightedTask));
+
   const todayKey = taipeiDateKey();
   const year = compactMonthCursor.getUTCFullYear();
   const month = compactMonthCursor.getUTCMonth();
@@ -4071,32 +4168,46 @@ function renderWeekStrip() {
     const d = new Date(firstDate.getTime() + i * 86_400_000);
     const dateKey = makeDateKey(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
     const dayEvents = eventsForDate(dateKey);
-    const doTasks = tasks.filter((task) => task.status !== 'done' && task.plannedDate === dateKey);
+    const doTasks = tasks.filter((task) => task.status !== 'done' && isTaskPlannedOnDate(task, dateKey));
     const allDueTasks = tasks.filter((task) => task.status !== 'done' && task.dueDate === dateKey);
-    const dueTasks = allDueTasks.filter((task) => task.plannedDate !== dateKey);
+    const dueTasks = allDueTasks.filter((task) => !isTaskPlannedOnDate(task, dateKey));
+    const isHighlightedDay = Boolean(
+      highlightedTask && (isTaskPlannedOnDate(highlightedTask, dateKey) || highlightedTask.dueDate === dateKey),
+    );
+    const includeTasksOnCell = showTasksInWeekCalendar || isHighlightedDay;
     const entries = [
       ...dayEvents.map((event) => ({
         kind: 'event',
+        taskId: null,
         color: eventCategoryColor(event.category) || '#78a0e5',
         minutes: event.allDay ? -1 : (eventStartMinutes(event) ?? 9999),
         time: event.allDay ? '全天' : (event.startTime || event.time || ''),
         label: event.name || '未命名行程',
       })),
-      ...doTasks.map((task) => ({
+      ...(includeTasksOnCell ? doTasks.map((task) => ({
         kind: 'do',
+        taskId: task.id,
         color: taskUnifiedColor(task),
         minutes: timeStringToMinutes(task.reminderTime) ?? 9998,
         time: task.reminderTime || '',
         label: task.name,
-      })),
-      ...dueTasks.map((task) => ({
+      })) : []),
+      ...(includeTasksOnCell ? dueTasks.map((task) => ({
         kind: 'due',
+        taskId: task.id,
         color: '#e06c75',
         minutes: 9999,
         time: '截止',
         label: task.name,
-      })),
-    ].sort((a, b) => a.minutes - b.minutes || a.label.localeCompare(b.label, 'zh-Hant'));
+      })) : []),
+    ].sort((a, b) => {
+      if (highlightedTask) {
+        const aMatch = a.taskId === highlightedTask.id;
+        const bMatch = b.taskId === highlightedTask.id;
+        if (aMatch !== bMatch) return aMatch ? -1 : 1;
+      }
+      return a.minutes - b.minutes || a.label.localeCompare(b.label, 'zh-Hant');
+    });
 
     const hasEvent = dayEvents.length > 0;
     const hasDo = doTasks.length > 0;
@@ -4111,6 +4222,9 @@ function renderWeekStrip() {
     if (weekCalendarMode === '30d' && d.getUTCMonth() !== month) btn.classList.add('is-outside-month');
     if (dateKey === selectedPlannerDateKey) btn.classList.add('is-selected');
     if (dateKey === todayKey) btn.classList.add('is-today');
+    if (highlightedTask) {
+      btn.classList.add(isHighlightedDay ? 'is-task-highlighted' : 'is-task-dimmed');
+    }
 
     const top = document.createElement('span');
     top.className = 'cal-cell-top';
@@ -4124,11 +4238,13 @@ function renderWeekStrip() {
 
     const chips = document.createElement('span');
     chips.className = 'cal-cell-tags';
-    const maxChips = weekCalendarMode === '7d' ? 3 : 2;
+    const maxChips = weekCalendarMode === '7d' ? (showTasksInWeekCalendar ? 4 : 3) : (showTasksInWeekCalendar ? 3 : 2);
     entries.slice(0, maxChips).forEach((entry) => {
       const chip = document.createElement('span');
       const label = `${entry.time ? `${entry.time} ` : ''}${entry.label}`;
-      chip.className = `cal-mini-chip is-${entry.kind}`;
+      const isMatchChip = Boolean(highlightedTask && entry.taskId === highlightedTask.id);
+      const isDimChip = Boolean(highlightedTask && !isMatchChip);
+      chip.className = `cal-mini-chip is-${entry.kind}${isMatchChip ? ' is-highlighted-chip' : ''}${isDimChip ? ' is-dimmed-chip' : ''}`;
       if (entry.color) chip.style.setProperty('--chip-color', entry.color);
       chip.textContent = label;
       chip.title = label;
@@ -4191,7 +4307,7 @@ function renderDueAlertStrip() {
   const alertTasks = tasks
     .filter((t) => {
       if (t.status === 'done' || !t.dueDate) return false;
-      if (t.plannedDate === todayKey) return false;
+      if (isTaskPlannedOnDate(t, todayKey)) return false;
       const diff = daysBetweenDateKeys(todayKey, t.dueDate);
       return diff !== null && diff <= 1;
     })
@@ -4246,6 +4362,7 @@ function renderDueAlertStrip() {
 // --- 3. Shared Bucketed Day Timeline (Today + Calendar Pre-Planning) ---
 let draggedTaskIdV2 = null;
 let draggedDateKeyV2 = null;
+let draggedFromMiscV2 = false;
 let draggedTaskNameV2 = '';
 let lastV2DragEndMs = 0;
 let springLoadTimer = null;
@@ -4331,7 +4448,9 @@ function resetV2DragState() {
   categoryDropTaskId = null;
   draggedTaskIdV2 = null;
   draggedDateKeyV2 = null;
+  draggedFromMiscV2 = false;
   draggedTaskNameV2 = '';
+  document.querySelector('#wb-col-misc')?.classList.remove('is-drag-passthrough');
   lastV2DragEndMs = Date.now();
   setV2DragBanner(false);
   document.querySelectorAll('.timeline-bucket.is-drop-target, .week-day-cell.is-drop-target, .calendar-day.is-drop-target, .source-filter-pill.is-drop-target').forEach((el) => {
@@ -4363,21 +4482,37 @@ async function moveTaskToList(taskId, targetListName) {
   }
 }
 
-async function moveTaskToDateKeepBucket(taskId, targetDateKey) {
+async function moveTaskToDateKeepBucket(taskId, targetDateKey, { addDate = false } = {}) {
+  const fromMisc = addDate || draggedFromMiscV2;
+  const fromDateKey = draggedDateKeyV2;
   resetV2DragState();
   if (!currentUser || !taskId || !targetDateKey) return;
   const task = tasks.find((t) => t.id === taskId);
-  if (!task || task.plannedDate === targetDateKey) return;
+  if (!task) return;
+  const existingDates = getTaskPlannedDates(task);
+  let nextDates;
+  if (fromMisc) {
+    if (existingDates.includes(targetDateKey)) return;
+    nextDates = [...existingDates, targetDateKey];
+  } else if (fromDateKey && fromDateKey !== targetDateKey) {
+    nextDates = [...existingDates.filter((d) => d !== fromDateKey), targetDateKey];
+  } else {
+    if (existingDates.includes(targetDateKey)) return;
+    nextDates = [...existingDates, targetDateKey];
+  }
+  const datePatch = buildPlannedDatesPatch(nextDates);
   try {
     if (task.plannedDate && task.plannedDate < taipeiDateKey()) {
       await ensureHistoricalSnapshot(task.plannedDate);
     }
     await updateDoc(doc(db, 'users', currentUser.uid, 'tasks', task.id), {
-      plannedDate: targetDateKey,
+      ...datePatch,
       updatedAt: serverTimestamp(),
     });
     const shortDate = targetDateKey.slice(5).replace('-', '/');
-    const msg = `已將「${task.name}」改排至 ${shortDate}`;
+    const msg = datePatch.plannedDates.length > 1
+      ? `已將「${task.name}」加入 ${shortDate}（共 ${datePatch.plannedDates.length} 天）`
+      : `已將「${task.name}」排至 ${shortDate}`;
     if (todayQuickFeedback && !views.today.hidden) {
       todayQuickFeedback.textContent = msg;
       window.setTimeout(() => {
@@ -4392,6 +4527,8 @@ async function moveTaskToDateKeepBucket(taskId, targetDateKey) {
 }
 
 async function dropTaskIntoBucket(taskId, targetBucket, targetDateKey) {
+  const fromMisc = draggedFromMiscV2;
+  const fromDateKey = draggedDateKeyV2;
   resetV2DragState();
   if (!currentUser || !taskId) return;
   const task = tasks.find((t) => t.id === taskId);
@@ -4399,9 +4536,14 @@ async function dropTaskIntoBucket(taskId, targetBucket, targetDateKey) {
   const nextBucket = ['unassigned', 'morning', 'afternoon', 'evening'].includes(targetBucket)
     ? targetBucket
     : 'unassigned';
+  const existingDates = getTaskPlannedDates(task);
+  const nextDates = (!fromMisc && fromDateKey && fromDateKey !== targetDateKey)
+    ? [...existingDates.filter((d) => d !== fromDateKey), targetDateKey]
+    : [...existingDates, targetDateKey];
+  const datePatch = buildPlannedDatesPatch(nextDates);
   try {
     await updateDoc(doc(db, 'users', currentUser.uid, 'tasks', task.id), {
-      plannedDate: targetDateKey,
+      ...datePatch,
       timeBucket: nextBucket,
       timeBucketLockedByWeb: true,
       updatedAt: serverTimestamp(),
@@ -4419,6 +4561,8 @@ async function placeTaskInV2TimelineSlot({
   orderedSiblingIds = [],
   updateBucket = false,
 }) {
+  const fromMisc = draggedFromMiscV2;
+  const fromDateKey = draggedDateKeyV2;
   resetV2DragState();
   if (!currentUser || !taskId || !dateKey) return;
   const task = tasks.find((t) => t.id === taskId);
@@ -4430,6 +4574,11 @@ async function placeTaskInV2TimelineSlot({
   const finalIds = orderedSiblingIds.includes(taskId)
     ? orderedSiblingIds
     : [...orderedSiblingIds, taskId];
+  const existingDates = getTaskPlannedDates(task);
+  const nextDates = (!fromMisc && fromDateKey && fromDateKey !== dateKey)
+    ? [...existingDates.filter((d) => d !== fromDateKey), dateKey]
+    : [...existingDates, dateKey];
+  const datePatch = buildPlannedDatesPatch(nextDates);
   try {
     const batch = writeBatch(db);
     finalIds.forEach((id, index) => {
@@ -4442,7 +4591,8 @@ async function placeTaskInV2TimelineSlot({
         updatedAt: serverTimestamp(),
       };
       if (id === taskId) {
-        patch.plannedDate = dateKey;
+        patch.plannedDate = datePatch.plannedDate;
+        patch.plannedDates = datePatch.plannedDates;
         if (updateBucket) {
           patch.timeBucket = nextBucket;
           patch.timeBucketLockedByWeb = true;
@@ -4505,6 +4655,7 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
       if (hoveredBucketEl) hoveredBucketEl.classList.remove('is-drop-target');
       hoveredBucketEl = null;
       hoveredDropIntent = null;
+      document.querySelector('#wb-col-misc')?.classList.remove('is-drag-passthrough');
       document.querySelectorAll('.wb-category-block.is-drop-target, .wb-new-cat-dropzone.is-drop-target').forEach((el) => el.classList.remove('is-drop-target'));
       window.clearTimeout(categoryDropTimer);
       categoryDropTaskId = null;
@@ -4520,9 +4671,14 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
     pressTimer = window.setTimeout(() => {
       isLongDragging = true;
       draggedTaskIdV2 = taskId;
+      draggedDateKeyV2 = dateKey || null;
+      draggedFromMiscV2 = Boolean(card.closest('#wb-col-misc'));
       draggedTaskNameV2 = tasks.find((task) => task.id === taskId)?.name || '待辦項目';
       card.classList.add('is-dragging');
       card.style.touchAction = 'none';
+      if (draggedFromMiscV2) {
+        document.querySelector('#wb-col-misc')?.classList.add('is-drag-passthrough');
+      }
       const swipeTrack = card.querySelector('.v2-task-swipe-track');
       if (swipeTrack) swipeTrack.style.overflowX = 'hidden';
       setV2DragBanner(true, `拖曳中：${getV2DraggedTaskName()} → 拖至日期、時間線或分類`);
@@ -4824,11 +4980,15 @@ function buildV2TaskCard(task, {
     estimatePill.textContent = `${task.estimatedMinutes} 分`;
     pillsWrap.append(estimatePill);
   }
-  if (showPlannedDate && task.plannedDate) {
+  const taskPlannedDates = getTaskPlannedDates(task);
+  if (showPlannedDate && taskPlannedDates.length) {
     const plannedPill = document.createElement('span');
     plannedPill.className = 'v2-planned-pill';
-    plannedPill.textContent = task.plannedDate.slice(5).split('-').map(Number).join('/');
-    plannedPill.title = `安排日期：${task.plannedDate}`;
+    const primary = pickPrimaryPlannedDate(taskPlannedDates);
+    plannedPill.textContent = taskPlannedDates.length > 1
+      ? `${primary.slice(5).split('-').map(Number).join('/')} +${taskPlannedDates.length - 1}`
+      : primary.slice(5).split('-').map(Number).join('/');
+    plannedPill.title = `安排日期：${taskPlannedDates.join('、')}`;
     pillsWrap.append(plannedPill);
   }
   if (showLinkedCategory) {
@@ -4864,17 +5024,18 @@ function buildV2TaskCard(task, {
     actions.append(planBtn);
   }
   if (!readOnly) {
-    if ((dateKey || showPlannedDate) && task.plannedDate) {
+    if ((dateKey || showPlannedDate) && taskPlannedDates.length) {
       const returnBtn = document.createElement('button');
       returnBtn.type = 'button';
       returnBtn.className = 'v2-card-icon-action is-return';
       returnBtn.append(createCardSvgIcon(['M5.5 3.25L3 5.75L5.5 8.25', 'M3 5.75H9.5a3.5 3.5 0 0 1 0 7H7']));
-      returnBtn.setAttribute('aria-label', `將「${task.name}」退回雜事清單`);
-      returnBtn.dataset.tooltip = '退回雜事清單';
+      const removeOnlyThisDay = Boolean(dateKey && taskPlannedDates.length > 1);
+      returnBtn.setAttribute('aria-label', removeOnlyThisDay ? `從 ${dateKey} 移除「${task.name}」` : `將「${task.name}」退回雜事清單`);
+      returnBtn.dataset.tooltip = removeOnlyThisDay ? `僅移除 ${dateKey.slice(5).replace('-', '/')} 的安排` : '退回雜事清單';
       returnBtn.dataset.tooltipAlign = 'right';
       returnBtn.addEventListener('click', (event) => {
         event.stopPropagation();
-        void moveTaskToInbox(task);
+        void moveTaskToInbox(task, dateKey || null);
       });
       actions.append(returnBtn);
     }
@@ -5920,12 +6081,13 @@ function renderMiscWorkbench() {
   }));
   const todayKey = taipeiDateKey();
   const filtered = allTasks.filter((task) => {
+    const hasPlanned = getTaskPlannedDates(task).length > 0;
     const sourceKey = hasPersonal
       ? (task.externalListName || 'Daily')
-      : (task.plannedDate ? 'planned' : 'unplanned');
+      : (hasPlanned ? 'planned' : 'unplanned');
     if (activeMiscFilter === 'all') return !hiddenMiscSources.has(sourceKey);
-    if (activeMiscFilter === 'unplanned') return !task.plannedDate;
-    if (activeMiscFilter === 'planned') return Boolean(task.plannedDate);
+    if (activeMiscFilter === 'unplanned') return !hasPlanned;
+    if (activeMiscFilter === 'planned') return hasPlanned;
     return (task.externalListName || 'Daily') === activeMiscFilter;
   }).sort((a, b) => compareMiscAndInboxTasks(a, b, todayKey));
   const activeMisc = filtered.filter((task) => task.status !== 'done');
@@ -5937,19 +6099,22 @@ function renderMiscWorkbench() {
     .sort((a, b) => getCompletedSortTime(b) - getCompletedSortTime(a));
   const renderMiscCard = (task, targetList) => {
     const isDone = task.status === 'done';
+    const taskDates = getTaskPlannedDates(task);
+    const hasOverdueDate = taskDates.some((d) => d < todayKey);
     const dueCountdown = task.dueDate ? formatDueCountdown(task.dueDate) : null;
-    const isUrgent = !isDone && (task.importance === 'high' || Boolean(dueCountdown?.urgent)
-      || Boolean(task.plannedDate && task.plannedDate < taipeiDateKey()));
+    const isUrgent = !isDone && (task.importance === 'high' || Boolean(dueCountdown?.urgent) || hasOverdueDate);
+    const isHighlighted = !isDone && highlightedMiscTaskId === task.id;
     const card = document.createElement('article');
-    card.className = `v2-task-card wb-misc-card wb-misc-item${isDone ? ' is-done' : ''}${isUrgent ? ' is-urgent' : ''}`;
+    card.className = `v2-task-card wb-misc-card wb-misc-item${isDone ? ' is-done' : ''}${isUrgent ? ' is-urgent' : ''}${isHighlighted ? ' is-selected-highlight' : ''}`;
     card.dataset.id = task.id;
     card.dataset.dragLabel = task.name || '待辦項目';
     card.draggable = true;
-    card.title = '點擊編輯，拖曳可安排日期或加入分類';
+    card.title = '單擊高亮日曆分配日期，點右側 ✏️ 編輯，拖曳可加入多個日期或分類';
     card.addEventListener('dragstart', (event) => {
       if (event.target.closest('button, input, a')) { event.preventDefault(); return; }
       draggedTaskIdV2 = task.id;
-      draggedDateKeyV2 = task.plannedDate || null;
+      draggedDateKeyV2 = null;
+      draggedFromMiscV2 = true;
       draggedTaskNameV2 = task.name || '待辦項目';
       card.classList.add('is-dragging');
       event.dataTransfer?.setData('text/plain', task.id);
@@ -5966,6 +6131,14 @@ function renderMiscWorkbench() {
         track.scrollTo({ left: 0, behavior: 'smooth' });
         return;
       }
+      if (isDone) {
+        openTaskEditor(task);
+        return;
+      }
+      toggleHighlightedMiscTask(task.id);
+    });
+    card.addEventListener('dblclick', (event) => {
+      if (event.target.closest('button, input, a')) return;
       openTaskEditor(task);
     });
 
@@ -5976,7 +6149,7 @@ function renderMiscWorkbench() {
     check.setAttribute('aria-label', isDone ? `復原「${task.name}」` : `完成「${task.name}」`);
     check.addEventListener('click', async () => {
       if (isDone) await undoTaskCompletion(task);
-      else await saveTaskStatus(task, 'done', task.plannedDate ? 'today' : 'inbox');
+      else await saveTaskStatus(task, 'done', taskDates.length ? 'today' : 'inbox');
     });
 
     const swipeTrack = document.createElement('div');
@@ -5988,13 +6161,14 @@ function renderMiscWorkbench() {
     title.className = `wb-misc-title${isDone ? ' is-done' : ''}`;
     title.textContent = task.name || '未命名待辦';
     const sourceName = task.externalListName || 'Daily';
-    const dateKey = task.plannedDate || task.dueDate;
+    const primaryPlanned = pickPrimaryPlannedDate(taskDates, todayKey);
+    const dateKey = primaryPlanned || task.dueDate;
     const tooltipParts = [task.name || '未命名待辦', `來源：${sourceName}`];
     if (task.importance && task.importance !== 'none' && importanceLabels[task.importance]) {
       tooltipParts.push(`重要度：${importanceLabels[task.importance]}`);
     }
     if (task.dueDate) tooltipParts.push(`截止：${task.dueDate}`);
-    if (task.plannedDate) tooltipParts.push(`排程：${task.plannedDate}`);
+    if (taskDates.length) tooltipParts.push(`排程：${taskDates.join('、')}`);
     const tooltip = tooltipParts.join(' · ');
     titleWrap.title = tooltip;
     title.title = tooltip;
@@ -6031,9 +6205,11 @@ function renderMiscWorkbench() {
 
     if (dateKey) {
       const dateBadge = document.createElement('span');
-      dateBadge.className = `wb-misc-date${task.plannedDate ? '' : ' is-due'}`;
-      dateBadge.textContent = dateKey.slice(5).replace('-', '/');
-      dateBadge.title = task.plannedDate ? `排程日期：${dateKey}` : `截止日期：${dateKey}`;
+      dateBadge.className = `wb-misc-date${primaryPlanned ? '' : ' is-due'}`;
+      dateBadge.textContent = primaryPlanned && taskDates.length > 1
+        ? `${primaryPlanned.slice(5).replace('-', '/')} +${taskDates.length - 1}`
+        : dateKey.slice(5).replace('-', '/');
+      dateBadge.title = primaryPlanned ? `排程日期：${taskDates.join('、')}` : `截止日期：${dateKey}`;
       badges.append(dateBadge);
     }
     const sourceDot = document.createElement('span');
@@ -6045,7 +6221,7 @@ function renderMiscWorkbench() {
 
     const miscActions = document.createElement('div');
     miscActions.className = 'v2-card-actions wb-misc-mobile-actions';
-    if (task.plannedDate) {
+    if (taskDates.length) {
       const returnBtn = document.createElement('button');
       returnBtn.type = 'button';
       returnBtn.className = 'v2-card-icon-action is-return';
@@ -6915,3 +7091,7 @@ document.querySelectorAll('.task-sort-toggle .task-sort-btn').forEach((btn) => {
   });
 });
 syncTaskSortToggleUi();
+
+document.querySelector('#week-show-tasks-toggle')?.addEventListener('click', () => {
+  setShowTasksInWeekCalendar(!showTasksInWeekCalendar);
+});
