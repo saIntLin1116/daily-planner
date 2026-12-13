@@ -435,7 +435,7 @@ export function createMinoStore(onChange) {
     unsubs.push(
       onSnapshot(userCollection(uid, 'minoTasks'), (snap) => {
         minoTasksCache = snap.docs.map((d) => ({
-          ...d.data(),
+          ...d.data({ serverTimestamps: 'estimate' }),
           id: d.id,
           _collection: 'minoTasks',
           _fromStandard: false,
@@ -450,7 +450,7 @@ export function createMinoStore(onChange) {
       onSnapshot(userCollection(uid, 'tasks'), (snap) => {
         standardScheduledTasksCache = snap.docs
           .map((d) => ({
-            ...d.data(),
+            ...d.data({ serverTimestamps: 'estimate' }),
             id: d.id,
             _collection: 'tasks',
             _fromStandard: true,

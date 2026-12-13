@@ -1183,7 +1183,11 @@ function getCompletedTasks(source) {
 
 function getTimestamp(value) {
   if (!value) return 0;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
   if (typeof value.toMillis === 'function') return value.toMillis();
+  if (typeof value.seconds === 'number') {
+    return value.seconds * 1000 + Math.floor((value.nanoseconds || 0) / 1e6);
+  }
   const parsed = Date.parse(value);
   return Number.isNaN(parsed) ? 0 : parsed;
 }
@@ -2495,7 +2499,7 @@ function startUserData(user) {
   renderSchedules();
 
   stopTasksListener = onSnapshot(userCollection('tasks'), (snapshot) => {
-    tasks = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+    tasks = snapshot.docs.map((item) => ({ id: item.id, ...item.data({ serverTimestamps: 'estimate' }) }));
     tasksReady = true;
     void syncPlannerGroupStatuses();
     updateAiPlanButton();
@@ -5716,7 +5720,12 @@ function renderMiscWorkbench() {
     return aDate.localeCompare(bDate) || getCreatedTime(b) - getCreatedTime(a);
   });
   const activeMisc = filtered.filter((task) => task.status !== 'done');
-  const completedMisc = filtered.filter((task) => task.status === 'done');
+  const getCompletedSortTime = (task) => (
+    getTimestamp(task.completedAt) || getTimestamp(task.updatedAt) || getCreatedTime(task)
+  );
+  const completedMisc = filtered
+    .filter((task) => task.status === 'done')
+    .sort((a, b) => getCompletedSortTime(b) - getCompletedSortTime(a));
   const renderMiscCard = (task, targetList) => {
     const isDone = task.status === 'done';
     const dueCountdown = task.dueDate ? formatDueCountdown(task.dueDate) : null;

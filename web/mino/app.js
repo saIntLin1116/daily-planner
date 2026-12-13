@@ -1191,7 +1191,7 @@ function renderSimpleCategoryBody(section, cat) {
     details.append(summary);
     const doneList = document.createElement('div');
     doneList.className = 'simple-task-list';
-    done.forEach((task) => doneList.append(buildFlatSidebarTaskRow(task, cat.color)));
+    [...done].sort((a, b) => getCompletedSortMs(b) - getCompletedSortMs(a)).forEach((task) => doneList.append(buildFlatSidebarTaskRow(task, cat.color)));
     details.append(doneList);
     section.append(details);
   }
@@ -1657,11 +1657,28 @@ function renderTimeline() {
   });
 }
 
+function toTimeMs(value) {
+  if (!value) return 0;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (typeof value.toMillis === 'function') return value.toMillis();
+  if (typeof value.seconds === 'number') {
+    return value.seconds * 1000 + Math.floor((value.nanoseconds || 0) / 1e6);
+  }
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function getCompletedSortMs(item) {
+  return toTimeMs(item?.completedAt) || toTimeMs(item?.updatedAt) || toTimeMs(item?.createdAt);
+}
+
 // ===================== RENDER: RIGHT MISC =====================
 function renderMisc() {
   const allMisc = getMiscTasks();
   const active = allMisc.filter((t) => t.status !== 'done');
-  const done = allMisc.filter((t) => t.status === 'done');
+  const done = allMisc
+    .filter((t) => t.status === 'done')
+    .sort((a, b) => getCompletedSortMs(b) - getCompletedSortMs(a));
 
   el.miscCountPill.textContent = String(active.length);
   el.miscList.replaceChildren();
