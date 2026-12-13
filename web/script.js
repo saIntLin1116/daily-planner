@@ -4410,6 +4410,7 @@ function getV2DraggedTaskName() {
 }
 
 function setV2DragBanner(active, message = '') {
+  document.body.classList.toggle('is-v2-dragging', Boolean(active));
   const banner = document.querySelector('#v2-drag-banner');
   const text = document.querySelector('#v2-drag-banner-text');
   if (!banner || !text) return;
@@ -4585,10 +4586,15 @@ async function dropTaskIntoBucket(taskId, targetBucket, targetDateKey) {
     : [...existingDates, targetDateKey];
   const datePatch = buildPlannedDatesPatch(nextDates);
   try {
+    const existingDayTasks = getTasksForDate(targetDateKey, true);
+    const nextOrder = existingDayTasks.length;
     await updateDoc(doc(db, 'users', currentUser.uid, 'tasks', task.id), {
       ...datePatch,
       timeBucket: nextBucket,
       timeBucketLockedByWeb: true,
+      timelineAfterEventId: '',
+      timelineOrder: nextOrder,
+      todayOrder: nextOrder,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -4689,6 +4695,8 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
     if (isLongDragging) {
       isLongDragging = false;
       draggedTaskIdV2 = null;
+      draggedDateKeyV2 = null;
+      draggedFromMiscV2 = false;
       draggedTaskNameV2 = '';
       setV2DragBanner(false);
       card.classList.remove('is-dragging');
@@ -4866,8 +4874,12 @@ function attachMobileLongPressDrag(card, taskId, dateKey, rootContainer) {
       ? (selectedDateKey || dateKey)
       : (selectedPlannerDateKey || dateKey));
     const wasDragging = isLongDragging;
+    const wasFromMisc = draggedFromMiscV2;
+    const wasFromDate = draggedDateKeyV2;
     cleanupDrag();
     if (wasDragging) {
+      draggedFromMiscV2 = wasFromMisc;
+      draggedDateKeyV2 = wasFromDate;
       lastV2DragEndMs = Date.now();
       if (dropIntent?.kind === 'slot' && activeTargetDate) {
         const orderedSiblingIds = resolveV2SlotDropOrder(dropIntent.slotEl, taskId, {
@@ -4954,6 +4966,7 @@ function buildV2TaskCard(task, {
       if (e.target.closest('button')) { e.preventDefault(); return; }
       draggedTaskIdV2 = task.id;
       draggedDateKeyV2 = dateKey || null;
+      draggedFromMiscV2 = false;
       card.classList.add('is-dragging');
       e.dataTransfer?.setData('text/plain', task.id);
     });
@@ -5601,6 +5614,37 @@ function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsL
     const section = document.createElement('section');
     section.className = `timeline-bucket is-unified-day${showNowLine ? ' is-active-period' : ''}`;
     section.dataset.bucket = 'unassigned';
+
+    if (!readOnly) {
+      section.addEventListener('dragover', (e) => {
+        if (!draggedTaskIdV2) return;
+        e.preventDefault();
+        section.classList.add('is-drop-target');
+      });
+      section.addEventListener('dragleave', (e) => {
+        if (!section.contains(e.relatedTarget)) {
+          section.classList.remove('is-drop-target');
+        }
+      });
+      section.addEventListener('drop', (e) => {
+        const taskId = draggedTaskIdV2 || e.dataTransfer?.getData('text/plain');
+        if (!taskId) return;
+        e.preventDefault();
+        section.classList.remove('is-drop-target');
+        const allSlots = [...section.querySelectorAll('.v2-timeline-slot')];
+        const targetSlotEl = allSlots[allSlots.length - 1] || null;
+        const targetAfterEventId = targetSlotEl?.dataset?.afterEventId || '';
+        const orderedSiblingIds = resolveV2SlotDropOrder(targetSlotEl, taskId, { position: 'end' });
+        void placeTaskInV2TimelineSlot({
+          taskId,
+          dateKey,
+          bucket: 'unassigned',
+          afterEventId: targetAfterEventId,
+          orderedSiblingIds,
+          updateBucket: false,
+        });
+      });
+    }
 
     const itemsWrap = document.createElement('div');
     itemsWrap.className = 'bucket-items';

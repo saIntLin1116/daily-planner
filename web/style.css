@@ -3833,3 +3833,18 @@ body.ui-v2 .wb-col-misc.is-mobile-open.is-drag-passthrough {
   pointer-events: none;
   transition: opacity 0.12s ease;
 }
+
+/* --- Reliable Drop Targets on Unified & Empty Day Timelines --- */
+body.ui-v2 .timeline-bucket.is-unified-day .bucket-items {
+  min-height: 120px;
+}
+
+body.ui-v2.is-v2-dragging .v2-timeline-slot.is-empty {
+  min-height: 14px;
+  padding: 2px 0;
+}
+
+body.ui-v2 .timeline-bucket.is-unified-day.is-drop-target {
+  border-color: rgba(118, 188, 181, 0.72);
+  background: rgba(118, 188, 181, 0.08);
+}
