@@ -3455,6 +3455,7 @@ body.ui-v2 .v2-task-swipe-track {
 
 body.ui-v2 .v2-task-main-pane {
   display: flex;
+  flex-direction: row !important;
   align-items: center;
   flex: 0 1 auto;
   min-width: 0;
@@ -3540,16 +3541,17 @@ body.ui-v2 .wb-misc-mobile-source {
     max-width: 100%;
     scroll-snap-align: start;
     display: flex !important;
+    flex-direction: row !important;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
+    gap: 8px;
     box-sizing: border-box;
     overflow: hidden;
   }
 
   body.ui-v2 .v2-task-main-pane .v2-task-title-row {
-    display: block;
-    flex: 1 1 0;
+    display: block !important;
+    flex: 1 1 auto !important;
     min-width: 0;
     overflow: hidden;
   }
@@ -3563,11 +3565,13 @@ body.ui-v2 .wb-misc-mobile-source {
     overflow: hidden;
     text-overflow: ellipsis;
     overflow-wrap: anywhere;
-    font-size: 13.5px !important;
-    line-height: 1.4;
+    color: var(--v2-text-main);
+    font-size: 14px !important;
+    font-weight: 500;
+    line-height: 1.42;
+    margin: 0;
     min-width: 0 !important;
     max-width: 100%;
-    flex: 1 1 auto;
   }
 
   body.ui-v2 .v2-swipe-cue {
