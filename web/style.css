@@ -3698,3 +3698,73 @@ body.ui-v2 .wb-misc-mobile-source {
     display: none;
   }
 }
+
+/* --- Task Sort Mode Switcher (Misc Workbench & Inbox List) --- */
+body.ui-v2 .inbox-heading-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+body.ui-v2 .task-sort-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--v2-border-soft);
+  border-radius: 999px;
+  background: rgba(15, 21, 33, 0.78);
+  flex-shrink: 0;
+}
+
+body.ui-v2 .task-sort-btn {
+  border: 0;
+  border-radius: 999px;
+  padding: 3px 8px;
+  background: transparent;
+  color: var(--v2-text-muted);
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+
+body.ui-v2 .task-sort-btn:hover {
+  color: var(--v2-text-main);
+}
+
+body.ui-v2 .task-sort-btn.is-active {
+  background: rgba(56, 189, 248, 0.18);
+  color: #e0f2fe;
+}
+
+/* --- Importance Exclamation Marks (!!! / !! / !) --- */
+body.ui-v2 .v2-importance-mark {
+  display: inline-block;
+  flex: 0 0 auto;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-weight: 800;
+  font-size: 11px;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  margin-right: 4px;
+}
+
+body.ui-v2 .v2-task-title-row .v2-importance-mark {
+  margin-right: 0;
+}
+
+body.ui-v2 .v2-importance-mark.is-high {
+  color: #fb7185;
+}
+
+body.ui-v2 .v2-importance-mark.is-medium {
+  color: #fbbf24;
+}
+
+body.ui-v2 .v2-importance-mark.is-low {
+  color: #38bdf8;
+}

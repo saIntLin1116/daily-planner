@@ -185,6 +185,11 @@
               <aside class="panel wb-col-misc" id="wb-col-misc" aria-label="雜事區">
                 <header class="wb-panel-head">
                   <div><p class="section-kicker">待安排與追蹤中</p><h3>雜事區</h3></div>
+                  <div class="task-sort-toggle" id="wb-misc-sort" role="group" aria-label="雜事排序方式">
+                    <button type="button" class="task-sort-btn is-active" data-sort-mode="smart" title="預設排序：今天優先（含重要度）→ 重要度 → 其他日期 → 無">預設</button>
+                    <button type="button" class="task-sort-btn" data-sort-mode="importance" title="完全依重要度排序（高 → 中 → 低 → 無）">重要度</button>
+                    <button type="button" class="task-sort-btn" data-sort-mode="date" title="完全依日期排序（由近到遠，無日期放最後）">日期</button>
+                  </div>
                 </header>
                 <div class="wb-source-filters" id="wb-source-filters" role="tablist" aria-label="依來源篩選雜事"></div>
                 <form class="wb-misc-form" id="wb-misc-form">
@@ -348,7 +353,14 @@
               <h2 id="inbox-title" data-tooltip="彙整截止任務與未排程待辦；可拖曳卡片至上方分類膠囊搬移清單" data-tooltip-align="left">待辦清單池</h2>
               <p class="section-description" id="inbox-description" hidden></p>
             </div>
-            <span class="count-pill" id="inbox-count">0 項未排程</span>
+            <div class="inbox-heading-actions">
+              <div class="task-sort-toggle" id="inbox-sort" role="group" aria-label="清單排序方式">
+                <button type="button" class="task-sort-btn is-active" data-sort-mode="smart" title="預設排序：今天優先（含重要度）→ 重要度 → 其他日期 → 無">預設</button>
+                <button type="button" class="task-sort-btn" data-sort-mode="importance" title="完全依重要度排序（高 → 中 → 低 → 無）">重要度</button>
+                <button type="button" class="task-sort-btn" data-sort-mode="date" title="完全依日期排序（由近到遠，無日期放最後）">日期</button>
+              </div>
+              <span class="count-pill" id="inbox-count">0 項未排程</span>
+            </div>
           </div>
 
           <div class="source-filters" id="inbox-source-filters" hidden role="tablist" aria-label="依來源篩選清單"></div>

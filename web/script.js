@@ -320,6 +320,34 @@ let stopPlannerCategoriesListener = null;
 let stopPlannerGroupsListener = null;
 let seededPlannerCategoriesUid = null;
 let activeMiscFilter = 'all';
+const TASK_SORT_MODE_KEY = 'dailyPlannerTaskSortMode';
+const VALID_TASK_SORT_MODES = new Set(['smart', 'importance', 'date']);
+let activeTaskSortMode = (() => {
+  try {
+    const saved = window.localStorage.getItem(TASK_SORT_MODE_KEY);
+    return VALID_TASK_SORT_MODES.has(saved) ? saved : 'smart';
+  } catch {
+    return 'smart';
+  }
+})();
+function setTaskSortMode(mode) {
+  if (!VALID_TASK_SORT_MODES.has(mode) || activeTaskSortMode === mode) return;
+  activeTaskSortMode = mode;
+  try {
+    window.localStorage.setItem(TASK_SORT_MODE_KEY, mode);
+  } catch {
+    // Ignore storage quota or privacy mode errors.
+  }
+  syncTaskSortToggleUi();
+  renderTasks();
+}
+function syncTaskSortToggleUi() {
+  document.querySelectorAll('.task-sort-toggle .task-sort-btn').forEach((btn) => {
+    const isActive = btn.dataset.sortMode === activeTaskSortMode;
+    btn.classList.toggle('is-active', isActive);
+    btn.setAttribute('aria-pressed', String(isActive));
+  });
+}
 const HIDDEN_MISC_SOURCES_KEY = 'dailyPlannerHiddenMiscSources';
 const hiddenMiscSources = new Set((() => {
   try {
@@ -1181,10 +1209,74 @@ function getTodayTasks() {
   return getTasksForDate(taipeiDateKey());
 }
 
+const importanceRankMap = { high: 3, medium: 2, low: 1, none: 0 };
+const importanceMarkMap = { high: '!!!', medium: '!!', low: '!' };
+
+function getTaskImportanceRank(task) {
+  return importanceRankMap[task?.importance] || 0;
+}
+
+function createImportanceMark(task) {
+  const level = task?.importance;
+  const symbol = importanceMarkMap[level];
+  if (!symbol) return null;
+  const mark = document.createElement('span');
+  mark.className = `v2-importance-mark is-${level}`;
+  mark.textContent = symbol;
+  const label = importanceLabels[level] || level;
+  mark.title = `重要度：${label}`;
+  mark.setAttribute('aria-label', `重要度：${label}`);
+  return mark;
+}
+
+function getTaskEffectiveDate(task) {
+  return task?.plannedDate || task?.dueDate || '';
+}
+
+function compareMiscAndInboxTasks(a, b, todayKey = taipeiDateKey(), sortMode = activeTaskSortMode) {
+  const aImp = getTaskImportanceRank(a);
+  const bImp = getTaskImportanceRank(b);
+  const aDate = getTaskEffectiveDate(a);
+  const bDate = getTaskEffectiveDate(b);
+
+  if (sortMode === 'importance') {
+    if (aImp !== bImp) return bImp - aImp;
+    return getCreatedTime(b) - getCreatedTime(a) || (a.id || '').localeCompare(b.id || '');
+  }
+
+  if (sortMode === 'date') {
+    if (Boolean(aDate) !== Boolean(bDate)) return aDate ? -1 : 1;
+    if (aDate && bDate && aDate !== bDate) return aDate.localeCompare(bDate);
+    return getCreatedTime(b) - getCreatedTime(a) || (a.id || '').localeCompare(b.id || '');
+  }
+
+  const aIsToday = a.plannedDate === todayKey || a.dueDate === todayKey;
+  const bIsToday = b.plannedDate === todayKey || b.dueDate === todayKey;
+
+  const getTier = (isToday, imp, date) => {
+    if (isToday) return 0;
+    if (imp > 0) return 1;
+    if (date) return 2;
+    return 3;
+  };
+
+  const aTier = getTier(aIsToday, aImp, aDate);
+  const bTier = getTier(bIsToday, bImp, bDate);
+  if (aTier !== bTier) return aTier - bTier;
+
+  if (aImp !== bImp) return bImp - aImp;
+
+  if (Boolean(aDate) !== Boolean(bDate)) return aDate ? -1 : 1;
+  if (aDate && bDate && aDate !== bDate) return aDate.localeCompare(bDate);
+
+  return getCreatedTime(b) - getCreatedTime(a) || (a.id || '').localeCompare(b.id || '');
+}
+
 function getInboxTasks() {
+  const todayKey = taipeiDateKey();
   return tasks
     .filter((task) => task.status !== 'done' && !task.isSubtask)
-    .sort((a, b) => getCreatedTime(b) - getCreatedTime(a) || a.id.localeCompare(b.id));
+    .sort((a, b) => compareMiscAndInboxTasks(a, b, todayKey));
 }
 
 function getCompletionSource(task) {
@@ -4692,6 +4784,8 @@ function buildV2TaskCard(task, {
 
   const titleRow = document.createElement('div');
   titleRow.className = 'v2-task-title-row';
+  const importanceMark = createImportanceMark(task);
+  if (importanceMark) titleRow.append(importanceMark);
   const title = document.createElement('p');
   title.className = `v2-task-title${isDone ? ' is-done' : ''}`;
   title.textContent = task.name;
@@ -4748,9 +4842,6 @@ function buildV2TaskCard(task, {
     }
   }
   const metaParts = [];
-  if (task.importance && task.importance !== 'none' && importanceLabels[task.importance]) {
-    metaParts.push(`${importanceLabels[task.importance]}重要`);
-  }
   if (task.note) metaParts.push(task.note);
   if (metaParts.length) {
     const metaText = document.createElement('span');
@@ -5827,6 +5918,7 @@ function renderMiscWorkbench() {
     pill.append(mainBtn, hideBtn);
     return pill;
   }));
+  const todayKey = taipeiDateKey();
   const filtered = allTasks.filter((task) => {
     const sourceKey = hasPersonal
       ? (task.externalListName || 'Daily')
@@ -5835,11 +5927,7 @@ function renderMiscWorkbench() {
     if (activeMiscFilter === 'unplanned') return !task.plannedDate;
     if (activeMiscFilter === 'planned') return Boolean(task.plannedDate);
     return (task.externalListName || 'Daily') === activeMiscFilter;
-  }).sort((a, b) => {
-    const aDate = a.plannedDate || '9999-99-99';
-    const bDate = b.plannedDate || '9999-99-99';
-    return aDate.localeCompare(bDate) || getCreatedTime(b) - getCreatedTime(a);
-  });
+  }).sort((a, b) => compareMiscAndInboxTasks(a, b, todayKey));
   const activeMisc = filtered.filter((task) => task.status !== 'done');
   const getCompletedSortTime = (task) => (
     getTimestamp(task.completedAt) || getTimestamp(task.updatedAt) || getCreatedTime(task)
@@ -5902,6 +5990,9 @@ function renderMiscWorkbench() {
     const sourceName = task.externalListName || 'Daily';
     const dateKey = task.plannedDate || task.dueDate;
     const tooltipParts = [task.name || '未命名待辦', `來源：${sourceName}`];
+    if (task.importance && task.importance !== 'none' && importanceLabels[task.importance]) {
+      tooltipParts.push(`重要度：${importanceLabels[task.importance]}`);
+    }
     if (task.dueDate) tooltipParts.push(`截止：${task.dueDate}`);
     if (task.plannedDate) tooltipParts.push(`排程：${task.plannedDate}`);
     const tooltip = tooltipParts.join(' · ');
@@ -5911,6 +6002,8 @@ function renderMiscWorkbench() {
     swipeCue.className = 'v2-swipe-cue';
     swipeCue.setAttribute('aria-hidden', 'true');
     swipeCue.textContent = '‹';
+    const miscImportanceMark = createImportanceMark(task);
+    if (miscImportanceMark) titleWrap.append(miscImportanceMark);
     titleWrap.append(title, swipeCue);
 
     const drawer = document.createElement('div');
@@ -6504,11 +6597,7 @@ function renderInboxV2(inboxTasks) {
     return t.externalListName === activeInboxSourceFilter;
   });
 
-  const dueTasks = filtered
-    .filter((t) => Boolean(t.dueDate))
-    .sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''));
-  const undatedTasks = filtered.filter((t) => !t.dueDate);
-
+  const todayKey = taipeiDateKey();
   inboxList.replaceChildren();
   const appendGroup = (headingText, list, tooltipText = '') => {
     if (!list.length) return;
@@ -6532,8 +6621,22 @@ function renderInboxV2(inboxTasks) {
     inboxList.append(group);
   };
 
-  appendGroup('截止日追蹤', dueTasks, '截止前 1 天或當天自動浮現於今日頂部');
-  appendGroup(showPersonal ? '生活雜事與未排程待辦' : '未排程待辦', undatedTasks);
+  if (activeTaskSortMode === 'importance') {
+    const sorted = [...filtered].sort((a, b) => compareMiscAndInboxTasks(a, b, todayKey, 'importance'));
+    appendGroup('依重要度排序', sorted, '完全依重要度由高到低排序，無重要度項目排在最後');
+  } else if (activeTaskSortMode === 'date') {
+    const sorted = [...filtered].sort((a, b) => compareMiscAndInboxTasks(a, b, todayKey, 'date'));
+    appendGroup('依日期排序', sorted, '完全依日期由近到遠排序，無日期項目排在最後');
+  } else {
+    const dueTasks = filtered
+      .filter((t) => Boolean(t.dueDate))
+      .sort((a, b) => compareMiscAndInboxTasks(a, b, todayKey, 'smart'));
+    const undatedTasks = filtered
+      .filter((t) => !t.dueDate)
+      .sort((a, b) => compareMiscAndInboxTasks(a, b, todayKey, 'smart'));
+    appendGroup('截止日追蹤', dueTasks, '截止前 1 天或當天自動浮現於今日頂部');
+    appendGroup(showPersonal ? '生活雜事與未排程待辦' : '未排程待辦', undatedTasks);
+  }
 }
 
 // --- 6. Modal & Navigation Bindings ---
@@ -6805,3 +6908,10 @@ gcalDisconnectBtn?.addEventListener('click', async () => {
   const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}${window.location.hash}`;
   window.history.replaceState({}, '', nextUrl);
 })();
+
+document.querySelectorAll('.task-sort-toggle .task-sort-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setTaskSortMode(btn.dataset.sortMode);
+  });
+});
+syncTaskSortToggleUi();
