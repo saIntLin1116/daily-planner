@@ -2697,8 +2697,65 @@ body.ui-v2 .wb-new-cat-dropzone {
 body.ui-v2 .wb-new-cat-dropzone>span:first-child { font-size: 18px; }
 body.ui-v2 .wb-source-filters { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 9px; }
 body.ui-v2 .wb-filter-pill {
-  min-height: 25px; padding: 4px 8px; border: 1px solid var(--v2-border-soft); border-radius: 999px;
-  background: #151d2b; color: var(--v2-text-muted); font: inherit; font-size: 9px; cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 25px;
+  padding: 4px 8px;
+  border: 1px solid var(--v2-border-soft);
+  border-radius: 999px;
+  background: #151d2b;
+  color: var(--v2-text-muted);
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+  transition: opacity .15s ease, border-color .15s ease, background .15s ease;
+}
+body.ui-v2 .wb-filter-pill.has-hide-btn {
+  padding: 0 3px 0 8px;
+}
+body.ui-v2 .wb-filter-pill-main {
+  border: 0;
+  padding: 4px 2px 4px 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.2;
+  cursor: pointer;
+}
+body.ui-v2 .wb-filter-pill-hide {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: currentColor;
+  opacity: .58;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: opacity .15s ease, background .15s ease, color .15s ease;
+}
+body.ui-v2 .wb-filter-pill-hide:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, .14);
+}
+body.ui-v2 .wb-filter-pill.is-muted {
+  opacity: .42;
+  border-style: dashed;
+  background: rgba(21, 29, 43, .45);
+  color: var(--v2-text-muted);
+}
+body.ui-v2 .wb-filter-pill.is-muted:hover {
+  opacity: .75;
+}
+body.ui-v2 .wb-filter-pill.is-muted .wb-filter-pill-main {
+  text-decoration: line-through;
 }
 body.ui-v2 .wb-filter-pill.is-active { border-color: #76bcb588; background: #76bcb522; color: #b7e4df; }
 body.ui-v2 .wb-misc-form { margin-bottom: 8px; }

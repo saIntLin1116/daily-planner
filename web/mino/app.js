@@ -191,7 +191,7 @@ const ui = {
   calendarAnchorDateKey: taipeiDateKey(),
   focusedExamId: null,
   expandedExamIds: new Set(['exam-heat']),
-  showCompletedInTimeline: true,
+  showCompletedInTimeline: false,
   showTimeBuckets: (() => {
     try { return window.localStorage.getItem('minoShowTimeBuckets') === '1'; } catch { return false; }
   })(),

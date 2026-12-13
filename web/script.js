@@ -320,6 +320,23 @@ let stopPlannerCategoriesListener = null;
 let stopPlannerGroupsListener = null;
 let seededPlannerCategoriesUid = null;
 let activeMiscFilter = 'all';
+const HIDDEN_MISC_SOURCES_KEY = 'dailyPlannerHiddenMiscSources';
+const hiddenMiscSources = new Set((() => {
+  try {
+    const raw = window.localStorage.getItem(HIDDEN_MISC_SOURCES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((v) => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+})());
+function saveHiddenMiscSources() {
+  try {
+    window.localStorage.setItem(HIDDEN_MISC_SOURCES_KEY, JSON.stringify([...hiddenMiscSources]));
+  } catch {
+    // Ignore storage quota or privacy mode errors.
+  }
+}
 let compactMonthCursor = new Date(`${taipeiDateKey()}T12:00:00+08:00`);
 let categoryDropTimer = null;
 let categoryDropTaskId = null;
@@ -337,7 +354,7 @@ let floatingGeminiHistory = [];
 let floatingGeminiPending = false;
 const pendingCategoryNames = new Set();
 const completionVisibleCounts = { today: 5, inbox: 5 };
-let showCompletedTimelineTasks = true;
+let showCompletedTimelineTasks = false;
 let editingTaskId = null;
 let editingEventId = null;
 let selectedDateKey = taipeiDateKey();
@@ -5745,21 +5762,76 @@ function renderMiscWorkbench() {
       .map((source) => ({ id: source, label: source }))]
     : [{ id: 'all', label: '全部' }, { id: 'unplanned', label: '未排期' }, { id: 'planned', label: '已排期' }];
   if (!filterDefs.some((item) => item.id === activeMiscFilter)) activeMiscFilter = 'all';
+  const toggleMiscSourceHidden = (sourceId) => {
+    if (hiddenMiscSources.has(sourceId)) {
+      hiddenMiscSources.delete(sourceId);
+    } else {
+      hiddenMiscSources.add(sourceId);
+      if (activeMiscFilter === sourceId) activeMiscFilter = 'all';
+    }
+    saveHiddenMiscSources();
+    renderMiscWorkbench();
+  };
   filters.replaceChildren(...filterDefs.map((item) => {
-    const button = document.createElement('button');
-    button.type = 'button';
     const srcCls = item.id !== 'all' && item.id !== 'unplanned' && item.id !== 'planned'
       ? ` ${sourceBadgeClass(item.id)}`
       : '';
-    button.className = `wb-filter-pill${srcCls}${activeMiscFilter === item.id ? ' is-active' : ''}`;
-    button.textContent = item.label;
-    button.setAttribute('role', 'tab');
-    button.setAttribute('aria-selected', String(activeMiscFilter === item.id));
-    button.addEventListener('click', () => { activeMiscFilter = item.id; renderMiscWorkbench(); });
-    return button;
+    if (item.id === 'all') {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `wb-filter-pill${activeMiscFilter === 'all' ? ' is-active' : ''}`;
+      button.textContent = item.label;
+      button.setAttribute('role', 'tab');
+      button.setAttribute('aria-selected', String(activeMiscFilter === 'all'));
+      button.addEventListener('click', () => { activeMiscFilter = 'all'; renderMiscWorkbench(); });
+      return button;
+    }
+    const isHidden = hiddenMiscSources.has(item.id);
+    const isActive = !isHidden && activeMiscFilter === item.id;
+    const pill = document.createElement('span');
+    pill.className = `wb-filter-pill has-hide-btn${srcCls}${isActive ? ' is-active' : ''}${isHidden ? ' is-muted' : ''}`;
+
+    const mainBtn = document.createElement('button');
+    mainBtn.type = 'button';
+    mainBtn.className = 'wb-filter-pill-main';
+    mainBtn.textContent = item.label;
+    mainBtn.setAttribute('role', 'tab');
+    mainBtn.setAttribute('aria-selected', String(isActive));
+    mainBtn.title = isHidden
+      ? `「${item.label}」已屏蔽，點擊恢復顯示`
+      : `點擊只看「${item.label}」，雙擊或點右側 × 屏蔽此類別`;
+    mainBtn.addEventListener('click', () => {
+      if (hiddenMiscSources.has(item.id)) {
+        toggleMiscSourceHidden(item.id);
+        return;
+      }
+      activeMiscFilter = item.id;
+      renderMiscWorkbench();
+    });
+    mainBtn.addEventListener('dblclick', (event) => {
+      event.preventDefault();
+      toggleMiscSourceHidden(item.id);
+    });
+
+    const hideBtn = document.createElement('button');
+    hideBtn.type = 'button';
+    hideBtn.className = 'wb-filter-pill-hide';
+    hideBtn.textContent = isHidden ? '+' : '×';
+    hideBtn.setAttribute('aria-label', isHidden ? `恢復顯示「${item.label}」` : `屏蔽「${item.label}」`);
+    hideBtn.title = isHidden ? `恢復顯示「${item.label}」` : `屏蔽「${item.label}」`;
+    hideBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      toggleMiscSourceHidden(item.id);
+    });
+
+    pill.append(mainBtn, hideBtn);
+    return pill;
   }));
   const filtered = allTasks.filter((task) => {
-    if (activeMiscFilter === 'all') return true;
+    const sourceKey = hasPersonal
+      ? (task.externalListName || 'Daily')
+      : (task.plannedDate ? 'planned' : 'unplanned');
+    if (activeMiscFilter === 'all') return !hiddenMiscSources.has(sourceKey);
     if (activeMiscFilter === 'unplanned') return !task.plannedDate;
     if (activeMiscFilter === 'planned') return Boolean(task.plannedDate);
     return (task.externalListName || 'Daily') === activeMiscFilter;
@@ -5916,7 +5988,12 @@ function renderMiscWorkbench() {
   if (completedList) completedList.replaceChildren(...completedMisc.map((task) => renderMiscCard(task, completedList)));
   if (completedCount) completedCount.textContent = String(completedMisc.length);
   if (completedDetails) completedDetails.hidden = completedMisc.length === 0;
-  if (empty) empty.hidden = activeMisc.length > 0;
+  if (empty) {
+    empty.hidden = activeMisc.length > 0;
+    empty.textContent = activeMiscFilter === 'all' && hiddenMiscSources.size > 0
+      ? `目前沒有符合條件的雜事（已屏蔽 ${hiddenMiscSources.size} 個類別，點選暗掉的類別可恢復）。`
+      : '目前沒有符合條件的雜事。';
+  }
 }
 
 document.querySelector('#wb-misc-form')?.addEventListener('submit', async (event) => {
