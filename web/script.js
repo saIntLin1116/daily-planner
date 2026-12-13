@@ -1934,6 +1934,7 @@ function markCurrentEvent(eventRow) {
 
 function renderTodayTimeline() {
   if (!todayList) return;
+  if (draggedTaskIdV2) parkActiveDraggedCardForRerender(todayList);
   const dateKey = selectedPlannerDateKey || taipeiDateKey();
   const readOnly = plannerDayMode() === 'history';
   const allTimelineTasks = getTimelineSourceTasks();
@@ -2379,6 +2380,10 @@ function renderSchedules() {
   refreshEventCategoryOptions();
   renderTodayTimeline();
   renderWeekStrip();
+  if (draggedTaskIdV2) {
+    deferredDragRenderNeeded = true;
+    return;
+  }
   renderCalendar();
   renderCalendarDayTimeline();
 }
@@ -4181,6 +4186,18 @@ function renderWeekStrip() {
 
   container.classList.toggle('is-month-mode', weekCalendarMode === '30d');
   container.classList.toggle('is-week-mode', weekCalendarMode === '7d');
+  if (draggedTaskIdV2 && weekCalendarMode !== 'off') {
+    const existingSelectedCell = container.querySelector(`.week-day-cell[data-date="${selectedPlannerDateKey}"]`);
+    if (existingSelectedCell) {
+      deferredDragRenderNeeded = true;
+      container.querySelectorAll('.week-day-cell').forEach((cell) => {
+        const active = cell.dataset.date === selectedPlannerDateKey;
+        cell.classList.toggle('is-selected', active);
+        cell.setAttribute('aria-selected', String(active));
+      });
+      return;
+    }
+  }
   container.replaceChildren();
   if (weekCalendarMode === 'off') return;
 
@@ -4967,6 +4984,7 @@ function buildV2TaskCard(task, {
       draggedTaskIdV2 = task.id;
       draggedDateKeyV2 = dateKey || null;
       draggedFromMiscV2 = false;
+      draggedTaskNameV2 = task.name || '待辦項目';
       card.classList.add('is-dragging');
       e.dataTransfer?.setData('text/plain', task.id);
     });
