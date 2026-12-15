@@ -3734,10 +3734,39 @@ scheduleForm.addEventListener('submit', async (event) => {
       });
     });
     await batch.commit();
+    let convertNotice = '';
+    if (pendingConvertTaskContext?.taskId) {
+      const sourceTask = tasks.find((t) => t.id === pendingConvertTaskContext.taskId);
+      const keepPrep = Boolean(convertKeepPrepCheckbox?.checked);
+      const prepName = (convertPrepNameInput?.value || '').trim();
+      if (sourceTask) {
+        if (keepPrep) {
+          const nextTaskName = prepName || sourceTask.name;
+          await updateDoc(doc(db, 'users', currentUser.uid, 'tasks', sourceTask.id), {
+            name: nextTaskName,
+            updatedAt: serverTimestamp(),
+          });
+          convertNotice = `已保留準備待辦「${nextTaskName}」供安排讀書日。`;
+        } else {
+          await deleteDoc(doc(db, 'users', currentUser.uid, 'tasks', sourceTask.id));
+          convertNotice = '已刪除原待辦。';
+        }
+      }
+      clearPendingConvertTask();
+    }
     const defaultEndNotice = endWasDefaulted ? `未輸入結束時間，已預設為 ${endTime}。` : '';
-    scheduleFeedback.textContent = repeatFrequency === 'none'
-      ? `已加入「${name}」並儲存至你的帳號。${defaultEndNotice}`
-      : `已加入「${name}」，共建立 ${occurrenceDates.length} 次行程；之後可分別編輯或刪除。${defaultEndNotice}`;
+    const feedbackMsg = repeatFrequency === 'none'
+      ? `已加入「${name}」並儲存至你的帳號。${defaultEndNotice}${convertNotice ? ` ${convertNotice}` : ''}`
+      : `已加入「${name}」，共建立 ${occurrenceDates.length} 次行程；之後可分別編輯或刪除。${defaultEndNotice}${convertNotice ? ` ${convertNotice}` : ''}`;
+    scheduleFeedback.textContent = feedbackMsg;
+    if (convertNotice && todayQuickFeedback && !views.today.hidden) {
+      todayQuickFeedback.textContent = `已建立固定行程「${name}」。${convertNotice}`;
+      window.setTimeout(() => {
+        if (todayQuickFeedback.textContent === `已建立固定行程「${name}」。${convertNotice}`) {
+          todayQuickFeedback.textContent = '';
+        }
+      }, 4200);
+    }
     scheduleForm.reset();
     eventCategoryInput.value = fallbackEventCategory();
     eventAllDayInput.checked = false;
@@ -6923,15 +6952,96 @@ function renderInboxV2(inboxTasks) {
 // --- 6. Modal & Navigation Bindings ---
 const addEventDialog = document.querySelector('#add-event-dialog');
 const xpHistoryDialog = document.querySelector('#xp-history-dialog');
+const convertTaskOptionsBox = document.querySelector('#convert-task-options');
+const convertTaskHeadingEl = document.querySelector('#convert-task-heading');
+const convertKeepPrepCheckbox = document.querySelector('#convert-keep-prep-task');
+const convertPrepNameField = document.querySelector('#convert-prep-name-field');
+const convertPrepNameInput = document.querySelector('#convert-prep-task-name');
+let pendingConvertTaskContext = null;
 
-function openAddEventModal(defaultDateKey) {
+function clearPendingConvertTask() {
+  pendingConvertTaskContext = null;
+  if (convertTaskOptionsBox) convertTaskOptionsBox.hidden = true;
+  if (convertKeepPrepCheckbox) convertKeepPrepCheckbox.checked = true;
+  if (convertPrepNameField) convertPrepNameField.hidden = false;
+  if (convertPrepNameInput) convertPrepNameInput.value = '';
+}
+
+function openAddEventModal(defaultDateKey, prefill = null) {
   if (!addEventDialog) return;
-  const dateKey = defaultDateKey || selectedDateKey || selectedPlannerDateKey || taipeiDateKey();
+  if (!prefill) clearPendingConvertTask();
+  const dateKey = prefill?.date || defaultDateKey || selectedDateKey || selectedPlannerDateKey || taipeiDateKey();
   eventDateInput.value = dateKey;
+  if (prefill) {
+    const nameInput = document.querySelector('#event-name');
+    const noteInput = document.querySelector('#event-note');
+    if (nameInput) nameInput.value = prefill.name || '';
+    if (noteInput) noteInput.value = prefill.note || '';
+    if (prefill.category && eventCategoryInput) {
+      eventCategoryInput.value = prefill.category;
+      syncCategoryColor(eventCategoryInput, eventCategoryColorInput);
+    }
+    if (prefill.startTime) {
+      eventAllDayInput.checked = false;
+      eventStartInput.value = prefill.startTime;
+      eventEndInput.value = defaultEventEndTime(prefill.startTime) || '';
+    } else {
+      eventAllDayInput.checked = true;
+      eventStartInput.value = '';
+      eventEndInput.value = '';
+    }
+    updateEventTimeFields(eventAllDayInput, eventTimeFields, eventStartInput, eventEndInput);
+  }
   scheduleFeedback.textContent = '';
   if (!addEventDialog.open) addEventDialog.showModal();
   document.querySelector('#event-name')?.focus();
 }
+
+function openConvertTaskToEventFlow() {
+  if (!editingTaskId) return;
+  const task = tasks.find((t) => t.id === editingTaskId);
+  if (!task) return;
+  const draftName = (document.querySelector('#edit-task-name')?.value || task.name || '').trim();
+  const draftDue = document.querySelector('#edit-task-due')?.value || task.dueDate || '';
+  const draftPlanned = document.querySelector('#edit-task-planned')?.value || task.plannedDate || '';
+  const draftTime = (document.querySelector('#edit-task-time')?.value || task.reminderTime || '').slice(0, 5);
+  const draftNote = (document.querySelector('#edit-task-note')?.value || task.note || '').trim();
+  const draftList = document.querySelector('#edit-task-list')?.value || task.externalListName || '';
+
+  const targetDate = draftDue || draftPlanned || selectedPlannerDateKey || taipeiDateKey();
+  const availableCategories = activeEventCategoryNames();
+  let suggestedCategory = '';
+  if (draftList === '學校行程') {
+    suggestedCategory = availableCategories.find((c) => /學|課|考|school/i.test(c)) || '';
+  } else if (draftList === '工作') {
+    suggestedCategory = availableCategories.find((c) => /工作|練|音樂|work/i.test(c)) || '';
+  }
+
+  pendingConvertTaskContext = { taskId: task.id, originalName: draftName || task.name };
+  if (convertTaskHeadingEl) convertTaskHeadingEl.textContent = `從待辦轉成固定行程：「${draftName || task.name}」`;
+  if (convertKeepPrepCheckbox) convertKeepPrepCheckbox.checked = true;
+  if (convertPrepNameField) convertPrepNameField.hidden = false;
+  if (convertPrepNameInput) {
+    const baseName = draftName || task.name || '';
+    convertPrepNameInput.value = baseName.startsWith('準備：') ? baseName : `準備：${baseName}`;
+  }
+  if (convertTaskOptionsBox) convertTaskOptionsBox.hidden = false;
+
+  if (editDialog?.open) editDialog.close();
+  openAddEventModal(targetDate, {
+    name: draftName || task.name,
+    date: targetDate,
+    startTime: /^\d{2}:\d{2}$/.test(draftTime) ? draftTime : '',
+    note: draftNote,
+    category: suggestedCategory,
+  });
+}
+
+convertKeepPrepCheckbox?.addEventListener('change', () => {
+  if (convertPrepNameField) convertPrepNameField.hidden = !convertKeepPrepCheckbox.checked;
+});
+document.querySelector('#convert-task-to-event')?.addEventListener('click', openConvertTaskToEventFlow);
+addEventDialog?.addEventListener('close', () => clearPendingConvertTask());
 
 document.querySelector('#open-add-event-modal')?.addEventListener('click', () => openAddEventModal(selectedDateKey));
 document.querySelector('#selected-day-add-event-btn')?.addEventListener('click', () => openAddEventModal(selectedDateKey));

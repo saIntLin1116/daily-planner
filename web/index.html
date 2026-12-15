@@ -521,6 +521,17 @@
           <label for="event-note">備註 <span class="optional">選填</span></label>
           <input id="event-note" name="event-note" type="text" maxlength="240" placeholder="地點或想記下的小提醒">
         </div>
+        <div class="convert-task-banner" id="convert-task-options" hidden>
+          <p class="convert-task-heading" id="convert-task-heading">從待辦轉成固定行程</p>
+          <label class="convert-task-check" for="convert-keep-prep-task">
+            <input id="convert-keep-prep-task" type="checkbox" checked>
+            <span>保留原待辦用來排讀書／準備日（取消勾選則轉成行程後刪除原待辦）</span>
+          </label>
+          <div class="field convert-prep-name-field" id="convert-prep-name-field">
+            <label for="convert-prep-task-name">保留後的待辦名稱</label>
+            <input id="convert-prep-task-name" type="text" maxlength="120" placeholder="準備：考試名稱">
+          </div>
+        </div>
         <p class="form-feedback" id="form-feedback" aria-live="polite"></p>
         <div class="modal-footer-row">
           <span class="modal-footer-hint">之後串接 Google Calendar 後將自動雙向同步</span>
@@ -640,6 +651,7 @@
         <p class="form-feedback" id="edit-feedback" aria-live="polite"></p>
         <div class="dialog-actions">
           <button class="row-action is-danger" id="delete-edit-task" type="button" style="margin-right:auto">刪除任務</button>
+          <button class="small-button" id="convert-task-to-event" type="button" title="將此待辦轉為固定行程，可選擇保留為準備待辦">轉成行程</button>
           <button class="small-button" id="cancel-edit-task" type="button">取消</button>
           <button class="small-button is-primary" type="submit">儲存變更</button>
         </div>
