@@ -329,6 +329,7 @@ let showTasksInWeekCalendar = (() => {
   }
 })();
 let highlightedMiscTaskId = null;
+const expandedPlannerGroupIds = new Set();
 function setShowTasksInWeekCalendar(nextValue) {
   showTasksInWeekCalendar = Boolean(nextValue);
   try {
@@ -339,9 +340,7 @@ function setShowTasksInWeekCalendar(nextValue) {
   renderWeekStrip();
 }
 function toggleHighlightedMiscTask(taskId) {
-  if (!taskId) {
-    highlightedMiscTaskId = null;
-  } else if (highlightedMiscTaskId === taskId) {
+  if (!taskId || highlightedMiscTaskId === taskId) {
     highlightedMiscTaskId = null;
   } else {
     highlightedMiscTaskId = taskId;
@@ -352,6 +351,7 @@ function toggleHighlightedMiscTask(taskId) {
   }
   renderWeekStrip();
   renderMiscWorkbench();
+  renderPlannerCategories();
 }
 const TASK_SORT_MODE_KEY = 'dailyPlannerTaskSortMode';
 const VALID_TASK_SORT_MODES = new Set(['smart', 'importance', 'date']);
@@ -4260,8 +4260,15 @@ function renderWeekStrip() {
     const doTasks = tasks.filter((task) => task.status !== 'done' && isTaskPlannedOnDate(task, dateKey));
     const allDueTasks = tasks.filter((task) => task.status !== 'done' && task.dueDate === dateKey);
     const dueTasks = allDueTasks.filter((task) => !isTaskPlannedOnDate(task, dateKey));
+    const highlightedLinkedGroup = highlightedTask ? plannerGroupsForTask(highlightedTask.id)[0] : null;
+    const highlightedNormName = highlightedTask ? String(highlightedTask.name || '').trim().toLowerCase() : '';
     const isHighlightedDay = Boolean(
-      highlightedTask && (isTaskPlannedOnDate(highlightedTask, dateKey) || highlightedTask.dueDate === dateKey),
+      highlightedTask && (
+        isTaskPlannedOnDate(highlightedTask, dateKey)
+        || highlightedTask.dueDate === dateKey
+        || (highlightedLinkedGroup?.dueDate && highlightedLinkedGroup.dueDate === dateKey)
+        || (highlightedNormName && dayEvents.some((ev) => String(ev.name || '').trim().toLowerCase() === highlightedNormName))
+      ),
     );
     const includeTasksOnCell = showTasksInWeekCalendar || isHighlightedDay;
     const rawEntries = [
@@ -4290,19 +4297,32 @@ function renderWeekStrip() {
         label: task.name,
       })) : []),
     ];
-    // Deduplicate identical titles on the same day (e.g. synced calendar event + linked task)
-    const seenDayLabels = new Set();
-    const entries = rawEntries.filter((entry) => {
+    const isEntryMatchingHighlighted = (entry) => Boolean(
+      highlightedTask && (
+        entry.taskId === highlightedTask.id
+        || (highlightedNormName && String(entry.label || '').trim().toLowerCase() === highlightedNormName)
+      ),
+    );
+    // Deduplicate identical titles on the same day (preferring highlighted entry if active)
+    const dedupMap = new Map();
+    const entries = [];
+    rawEntries.forEach((entry) => {
       const norm = String(entry.label || '').trim().toLowerCase();
-      if (!norm) return true;
-      const isHighlightedEntry = Boolean(highlightedTask && entry.taskId === highlightedTask.id);
-      if (seenDayLabels.has(norm) && !isHighlightedEntry) return false;
-      seenDayLabels.add(norm);
-      return true;
-    }).sort((a, b) => {
+      if (!norm) {
+        entries.push(entry);
+        return;
+      }
+      if (!dedupMap.has(norm)) {
+        dedupMap.set(norm, entries.length);
+        entries.push(entry);
+      } else if (isEntryMatchingHighlighted(entry)) {
+        entries[dedupMap.get(norm)] = entry;
+      }
+    });
+    entries.sort((a, b) => {
       if (highlightedTask) {
-        const aMatch = a.taskId === highlightedTask.id;
-        const bMatch = b.taskId === highlightedTask.id;
+        const aMatch = isEntryMatchingHighlighted(a);
+        const bMatch = isEntryMatchingHighlighted(b);
         if (aMatch !== bMatch) return aMatch ? -1 : 1;
       }
       return a.minutes - b.minutes || a.label.localeCompare(b.label, 'zh-Hant');
@@ -4344,7 +4364,7 @@ function renderWeekStrip() {
     entries.slice(0, maxChips).forEach((entry) => {
       const chip = document.createElement('span');
       const label = `${entry.time ? `${entry.time} ` : ''}${entry.label}`;
-      const isMatchChip = Boolean(highlightedTask && entry.taskId === highlightedTask.id);
+      const isMatchChip = isEntryMatchingHighlighted(entry);
       const isDimChip = Boolean(highlightedTask && !isMatchChip);
       chip.className = `cal-mini-chip is-${entry.kind}${isMatchChip ? ' is-highlighted-chip' : ''}${isDimChip ? ' is-dimmed-chip' : ''}`;
       if (entry.color) chip.style.setProperty('--chip-color', entry.color);
@@ -6127,7 +6147,9 @@ function renderPlannerCategories() {
       titleText.className = 'wb-group-title-text';
       titleText.textContent = group.title || '未命名項目';
       expand.append(titleText);
-      expand.setAttribute('aria-expanded', 'false');
+      const isExpandedInitially = expandedPlannerGroupIds.has(group.id);
+      expand.setAttribute('aria-expanded', String(isExpandedInitially));
+      if (isExpandedInitially) expand.classList.add('is-expanded');
       const unlink = document.createElement('button');
       unlink.type = 'button';
       unlink.className = 'wb-group-unlink';
@@ -6141,7 +6163,7 @@ function renderPlannerCategories() {
 
       const children = document.createElement('div');
       children.className = 'wb-subtasks';
-      children.hidden = true;
+      children.hidden = !isExpandedInitially;
       const subtasks = tasks.filter((task) => task.isSubtask && task.parentGroupId === group.id)
         .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || getCreatedTime(a) - getCreatedTime(b));
       subtasks.forEach((task) => {
@@ -6170,13 +6192,14 @@ function renderPlannerCategories() {
       });
       children.append(quickForm);
       expand.addEventListener('click', () => {
-        const expanded = expand.getAttribute('aria-expanded') !== 'true';
+        const expanded = !expandedPlannerGroupIds.has(group.id);
+        if (expanded) expandedPlannerGroupIds.add(group.id);
+        else expandedPlannerGroupIds.delete(group.id);
         expand.setAttribute('aria-expanded', String(expanded));
         children.hidden = !expanded;
         expand.classList.toggle('is-expanded', expanded);
         if (linkedTask && !isDone) {
-          highlightedMiscTaskId = expanded ? linkedTask.id : (highlightedMiscTaskId === linkedTask.id ? null : highlightedMiscTaskId);
-          renderWeekStrip();
+          toggleHighlightedMiscTask(linkedTask.id);
         }
       });
       section.append(row, children);
@@ -7460,4 +7483,18 @@ syncTaskSortToggleUi();
 
 document.querySelector('#week-show-tasks-toggle')?.addEventListener('click', () => {
   setShowTasksInWeekCalendar(!showTasksInWeekCalendar);
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && highlightedMiscTaskId) {
+    toggleHighlightedMiscTask(null);
+  }
+});
+
+document.addEventListener('click', (event) => {
+  if (!highlightedMiscTaskId) return;
+  if (event.target.closest('.wb-misc-item, .wb-group, .week-day-cell, #week-show-tasks-toggle, [data-week-mode], #week-prev-btn, #week-next-btn, #week-today-btn')) {
+    return;
+  }
+  toggleHighlightedMiscTask(null);
 });
