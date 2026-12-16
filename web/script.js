@@ -402,7 +402,8 @@ let compactMonthCursor = new Date(`${taipeiDateKey()}T12:00:00+08:00`);
 let categoryDropTimer = null;
 let categoryDropTaskId = null;
 let categoryDialogTaskId = null;
-let selectedPlannerCategoryColor = '#a78bfa';
+let editingPlannerCategoryId = null;
+let selectedPlannerCategoryColor = '#f59e0b';
 let whiteboardMode = 'text';
 let whiteboardTextSaveTimer = null;
 let whiteboardStrokes = [];
@@ -755,10 +756,31 @@ async function seedPlannerCategoryIfNeeded() {
   seededPlannerCategoriesUid = currentUser.uid;
   try {
     const snapshot = await getDocs(plannerCategoryCollection());
-    if (!snapshot.empty || currentUser?.uid !== seededPlannerCategoriesUid) return;
-    await setDoc(doc(db, 'users', currentUser.uid, 'plannerCategories', 'cat-exams'), {
-      name: '考試', color: '#a78bfa', order: 0, isSystem: true, createdAt: serverTimestamp(),
-    });
+    if (currentUser?.uid !== seededPlannerCategoriesUid) return;
+    if (snapshot.empty) {
+      await setDoc(doc(db, 'users', currentUser.uid, 'plannerCategories', 'cat-exams'), {
+        name: '考試', color: '#f59e0b', order: 0, isSystem: true, createdAt: serverTimestamp(),
+      });
+      return;
+    }
+    // Auto-migrate legacy purple '考試' system category to school-orange (#f59e0b)
+    const examDoc = snapshot.docs.find((d) => d.id === 'cat-exams');
+    if (examDoc) {
+      const data = examDoc.data();
+      if (data?.isSystem && data?.color === '#a78bfa' && !data?.colorCustomized) {
+        await updateDoc(examDoc.ref, { color: '#f59e0b', updatedAt: serverTimestamp() });
+        const groupsSnap = await getDocs(plannerGroupCollection());
+        const batch = writeBatch(db);
+        let ops = 0;
+        groupsSnap.docs.forEach((gDoc) => {
+          if (gDoc.data()?.categoryId === 'cat-exams' && gDoc.data()?.color === '#a78bfa') {
+            batch.update(gDoc.ref, { color: '#f59e0b', updatedAt: serverTimestamp() });
+            ops += 1;
+          }
+        });
+        if (ops > 0) await batch.commit();
+      }
+    }
   } catch (error) {
     console.error('建立預設分類失敗：', error.code || error.message);
     seededPlannerCategoriesUid = null;
@@ -4242,7 +4264,7 @@ function renderWeekStrip() {
       highlightedTask && (isTaskPlannedOnDate(highlightedTask, dateKey) || highlightedTask.dueDate === dateKey),
     );
     const includeTasksOnCell = showTasksInWeekCalendar || isHighlightedDay;
-    const entries = [
+    const rawEntries = [
       ...dayEvents.map((event) => ({
         kind: 'event',
         taskId: null,
@@ -4262,12 +4284,22 @@ function renderWeekStrip() {
       ...(includeTasksOnCell ? dueTasks.map((task) => ({
         kind: 'due',
         taskId: task.id,
-        color: '#e06c75',
+        color: taskUnifiedColor(task) || '#e06c75',
         minutes: 9999,
         time: '截止',
         label: task.name,
       })) : []),
-    ].sort((a, b) => {
+    ];
+    // Deduplicate identical titles on the same day (e.g. synced calendar event + linked task)
+    const seenDayLabels = new Set();
+    const entries = rawEntries.filter((entry) => {
+      const norm = String(entry.label || '').trim().toLowerCase();
+      if (!norm) return true;
+      const isHighlightedEntry = Boolean(highlightedTask && entry.taskId === highlightedTask.id);
+      if (seenDayLabels.has(norm) && !isHighlightedEntry) return false;
+      seenDayLabels.add(norm);
+      return true;
+    }).sort((a, b) => {
       if (highlightedTask) {
         const aMatch = a.taskId === highlightedTask.id;
         const bMatch = b.taskId === highlightedTask.id;
@@ -4291,6 +4323,9 @@ function renderWeekStrip() {
     if (dateKey === todayKey) btn.classList.add('is-today');
     if (highlightedTask) {
       btn.classList.add(isHighlightedDay ? 'is-task-highlighted' : 'is-task-dimmed');
+      if (isHighlightedDay) {
+        btn.style.setProperty('--highlight-color', taskUnifiedColor(highlightedTask));
+      }
     }
 
     const top = document.createElement('span');
@@ -4313,6 +4348,9 @@ function renderWeekStrip() {
       const isDimChip = Boolean(highlightedTask && !isMatchChip);
       chip.className = `cal-mini-chip is-${entry.kind}${isMatchChip ? ' is-highlighted-chip' : ''}${isDimChip ? ' is-dimmed-chip' : ''}`;
       if (entry.color) chip.style.setProperty('--chip-color', entry.color);
+      if (isMatchChip && highlightedTask) {
+        chip.style.setProperty('--highlight-color', taskUnifiedColor(highlightedTask));
+      }
       chip.textContent = label;
       chip.title = label;
       chip.dataset.tooltip = label;
@@ -5848,13 +5886,15 @@ async function createPlannerGroupFromTask(taskId, category) {
   if (!currentUser || !taskId || !category) return;
   const task = tasks.find((item) => item.id === taskId);
   if (!task) return;
+  // Do not turn a subtask back into a duplicate parent group inside the same category
+  if (task.isSubtask && task.parentCategoryId === category.id) return;
   if (plannerGroups.some((group) => group.linkedTaskId === task.id && group.categoryId === category.id)) return;
   try {
     await addDoc(plannerGroupCollection(), {
       categoryId: category.id,
       title: task.name,
       dueDate: task.dueDate || task.plannedDate || '',
-      color: category.color || '#a78bfa',
+      color: category.color || taskUnifiedColor(task),
       linkedTaskId: task.id,
       order: categoryOrder(category.id),
       status: task.status || 'pending',
@@ -5868,13 +5908,26 @@ async function createPlannerGroupFromTask(taskId, category) {
 async function createPlannerGroupDirect(category, title, dueDate = '') {
   const trimmed = String(title || '').trim();
   if (!currentUser || !category || !trimmed) return;
+  const cleanDue = /^\d{4}-\d{2}-\d{2}$/.test(dueDate) ? dueDate : '';
   try {
+    const taskRef = await addDoc(userCollection('tasks'), {
+      name: trimmed,
+      status: 'pending',
+      plannedDate: null,
+      plannedDates: [],
+      dueDate: cleanDue || null,
+      timeBucket: 'unassigned',
+      externalListName: category.id === 'cat-exams' ? '學校行程' : 'Daily',
+      importance: 'none',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
     await addDoc(plannerGroupCollection(), {
       categoryId: category.id,
       title: trimmed,
-      dueDate: /^\d{4}-\d{2}-\d{2}$/.test(dueDate) ? dueDate : '',
-      color: category.color || '#a78bfa',
-      linkedTaskId: '',
+      dueDate: cleanDue,
+      color: category.color || '#f59e0b',
+      linkedTaskId: taskRef.id,
       order: categoryOrder(category.id),
       status: 'pending',
       createdAt: serverTimestamp(),
@@ -5968,8 +6021,21 @@ function renderPlannerCategories() {
 
     const head = document.createElement('header');
     head.className = 'wb-category-head';
+    const headLeft = document.createElement('div');
+    headLeft.className = 'wb-category-head-left';
+    const colorBtn = document.createElement('button');
+    colorBtn.type = 'button';
+    colorBtn.className = 'wb-category-color-btn';
+    colorBtn.style.background = category.color || '#f59e0b';
+    colorBtn.title = `調整「${category.name}」的名稱與顏色`;
+    colorBtn.setAttribute('aria-label', `調整「${category.name}」顏色`);
+    colorBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openPlannerCategoryDialog(null, category.id);
+    });
     const title = document.createElement('h4');
     title.textContent = category.name;
+    headLeft.append(colorBtn, title);
     const headRight = document.createElement('div');
     headRight.className = 'wb-category-head-right';
     const count = document.createElement('span');
@@ -5982,7 +6048,7 @@ function renderPlannerCategories() {
     addGroupBtn.textContent = '+ 新增';
     addGroupBtn.setAttribute('aria-label', `在「${category.name}」新增母項目`);
     headRight.append(count, addGroupBtn);
-    head.append(title, headRight);
+    head.append(headLeft, headRight);
     section.append(head);
 
     const createGroupForm = document.createElement('form');
@@ -6017,10 +6083,36 @@ function renderPlannerCategories() {
 
     groups.forEach((group) => {
       const row = document.createElement('article');
-      row.className = 'wb-group';
-      row.style.setProperty('--cat-color', group.color || category.color || '#a78bfa');
+      const catColor = category.color || group.color || '#f59e0b';
       const linkedTask = tasks.find((task) => task.id === group.linkedTaskId);
       const isDone = linkedTask ? linkedTask.status === 'done' : group.status === 'done';
+      const isHighlighted = Boolean(linkedTask && !isDone && highlightedMiscTaskId === linkedTask.id);
+      row.className = `wb-group${linkedTask ? ' is-draggable-group' : ''}${isHighlighted ? ' is-selected-highlight' : ''}`;
+      row.style.setProperty('--cat-color', catColor);
+      row.style.setProperty('--highlight-color', catColor);
+      if (linkedTask) {
+        row.draggable = true;
+        row.dataset.id = linkedTask.id;
+        row.dataset.dragLabel = linkedTask.name || group.title || '待辦項目';
+        row.title = '拖曳可直接分配到上方日曆日期或時間線；點擊展開子項目並高亮日曆';
+        row.addEventListener('dragstart', (event) => {
+          if (event.target.closest('input, a') || event.target.closest('.wb-group-check, .wb-group-unlink')) {
+            event.preventDefault();
+            return;
+          }
+          draggedTaskIdV2 = linkedTask.id;
+          draggedDateKeyV2 = null;
+          draggedFromMiscV2 = true;
+          draggedTaskNameV2 = linkedTask.name || group.title || '待辦項目';
+          row.classList.add('is-dragging');
+          event.dataTransfer?.setData('text/plain', linkedTask.id);
+        });
+        row.addEventListener('dragend', () => {
+          row.classList.remove('is-dragging');
+          resetV2DragState();
+        });
+        attachMobileLongPressDrag(row, linkedTask.id, null, section);
+      }
       const check = document.createElement('button');
       check.type = 'button';
       check.className = `wb-group-check${isDone ? ' is-done' : ''}`;
@@ -6031,7 +6123,10 @@ function renderPlannerCategories() {
       expand.type = 'button';
       expand.className = 'wb-group-title';
       if (isDone) expand.classList.add('is-done');
-      expand.textContent = group.title || '未命名項目';
+      const titleText = document.createElement('span');
+      titleText.className = 'wb-group-title-text';
+      titleText.textContent = group.title || '未命名項目';
+      expand.append(titleText);
       expand.setAttribute('aria-expanded', 'false');
       const unlink = document.createElement('button');
       unlink.type = 'button';
@@ -6079,6 +6174,10 @@ function renderPlannerCategories() {
         expand.setAttribute('aria-expanded', String(expanded));
         children.hidden = !expanded;
         expand.classList.toggle('is-expanded', expanded);
+        if (linkedTask && !isDone) {
+          highlightedMiscTaskId = expanded ? linkedTask.id : (highlightedMiscTaskId === linkedTask.id ? null : highlightedMiscTaskId);
+          renderWeekStrip();
+        }
       });
       section.append(row, children);
     });
@@ -6116,14 +6215,25 @@ function renderPlannerCategories() {
   }
 }
 
-function openPlannerCategoryDialog(taskId = null) {
+function openPlannerCategoryDialog(taskId = null, editCategoryId = null) {
   const dialog = document.querySelector('#wb-category-dialog');
   const input = document.querySelector('#wb-category-name');
+  const titleEl = document.querySelector('#wb-category-title');
+  const submitBtn = dialog?.querySelector('button[type="submit"]');
+  const feedback = document.querySelector('#wb-category-feedback');
   if (!dialog || !input) return;
+  if (feedback) feedback.textContent = '';
+  const editCategory = editCategoryId ? plannerCategories.find((c) => c.id === editCategoryId) : null;
   const task = taskId ? tasks.find((item) => item.id === taskId) : null;
-  categoryDialogTaskId = task ? task.id : null;
-  input.value = task ? task.name : '';
-  selectedPlannerCategoryColor = '#a78bfa';
+  editingPlannerCategoryId = editCategory ? editCategory.id : null;
+  categoryDialogTaskId = editCategory ? null : (task ? task.id : null);
+  if (titleEl) titleEl.textContent = editCategory ? `編輯「${editCategory.name}」` : '建立新分類';
+  if (submitBtn) submitBtn.textContent = editCategory ? '儲存變更' : '建立分類';
+  input.value = editCategory ? editCategory.name : (task ? task.name : '');
+  const inheritedColor = editCategory
+    ? (editCategory.color || '#f59e0b')
+    : (task ? taskUnifiedColor(task) : '#f59e0b');
+  selectedPlannerCategoryColor = inheritedColor;
   document.querySelectorAll('[data-category-color]').forEach((button) => {
     button.classList.toggle('is-selected', button.dataset.categoryColor === selectedPlannerCategoryColor);
   });
@@ -6176,6 +6286,24 @@ function renderMiscWorkbench() {
     const isActive = !isHidden && activeMiscFilter === item.id;
     const pill = document.createElement('span');
     pill.className = `wb-filter-pill has-hide-btn${srcCls}${isActive ? ' is-active' : ''}${isHidden ? ' is-muted' : ''}`;
+    if (hasPersonal && item.id !== 'all' && item.id !== 'unplanned' && item.id !== 'planned') {
+      pill.dataset.targetList = item.id;
+      pill.addEventListener('dragover', (event) => {
+        if (!draggedTaskIdV2) return;
+        event.preventDefault();
+        pill.classList.add('is-drop-target');
+        setV2DragBanner(true, `拖曳中：${getV2DraggedTaskName()} → 放開以切換分類至「${item.label}」`);
+      });
+      pill.addEventListener('dragleave', (event) => {
+        if (!pill.contains(event.relatedTarget)) pill.classList.remove('is-drop-target');
+      });
+      pill.addEventListener('drop', (event) => {
+        event.preventDefault();
+        pill.classList.remove('is-drop-target');
+        const taskId = draggedTaskIdV2 || event.dataTransfer?.getData('text/plain');
+        if (taskId) void moveTaskToList(taskId, item.id);
+      });
+    }
 
     const mainBtn = document.createElement('button');
     mainBtn.type = 'button';
@@ -6239,7 +6367,9 @@ function renderMiscWorkbench() {
     const isUrgent = !isDone && (task.importance === 'high' || Boolean(dueCountdown?.urgent) || hasOverdueDate);
     const isHighlighted = !isDone && highlightedMiscTaskId === task.id;
     const card = document.createElement('article');
+    const cardColor = taskUnifiedColor(task);
     card.className = `v2-task-card wb-misc-card wb-misc-item${isDone ? ' is-done' : ''}${isUrgent ? ' is-urgent' : ''}${isHighlighted ? ' is-selected-highlight' : ''}`;
+    card.style.setProperty('--highlight-color', cardColor);
     card.dataset.id = task.id;
     card.dataset.dragLabel = task.name || '待辦項目';
     card.draggable = true;
@@ -6458,24 +6588,45 @@ document.querySelector('#wb-category-form')?.addEventListener('submit', async (e
   if (!currentUser) return;
   const input = document.querySelector('#wb-category-name');
   const name = input?.value.trim();
-  const task = tasks.find((item) => item.id === categoryDialogTaskId);
-  if (!name || !task) return;
+  if (!name) return;
   const feedback = document.querySelector('#wb-category-feedback');
   try {
+    if (editingPlannerCategoryId) {
+      const catId = editingPlannerCategoryId;
+      await updateDoc(doc(db, 'users', currentUser.uid, 'plannerCategories', catId), {
+        name, color: selectedPlannerCategoryColor, colorCustomized: true, updatedAt: serverTimestamp(),
+      });
+      const matchingGroups = plannerGroups.filter((g) => g.categoryId === catId);
+      if (matchingGroups.length) {
+        const batch = writeBatch(db);
+        matchingGroups.forEach((g) => {
+          batch.update(doc(db, 'users', currentUser.uid, 'plannerGroups', g.id), {
+            color: selectedPlannerCategoryColor, updatedAt: serverTimestamp(),
+          });
+        });
+        await batch.commit();
+      }
+      document.querySelector('#wb-category-dialog')?.close();
+      editingPlannerCategoryId = null;
+      return;
+    }
+    const task = categoryDialogTaskId ? tasks.find((item) => item.id === categoryDialogTaskId) : null;
     const categoryRef = await addDoc(plannerCategoryCollection(), {
       name, color: selectedPlannerCategoryColor, order: plannerCategories.length,
       isSystem: false, createdAt: serverTimestamp(),
     });
-    await addDoc(plannerGroupCollection(), {
-      categoryId: categoryRef.id, title: task.name,
-      dueDate: task.dueDate || task.plannedDate || '', color: selectedPlannerCategoryColor,
-      linkedTaskId: task.id, order: 0, status: task.status || 'pending', createdAt: serverTimestamp(),
-    });
+    if (task) {
+      await addDoc(plannerGroupCollection(), {
+        categoryId: categoryRef.id, title: task.name,
+        dueDate: task.dueDate || task.plannedDate || '', color: selectedPlannerCategoryColor,
+        linkedTaskId: task.id, order: 0, status: task.status || 'pending', createdAt: serverTimestamp(),
+      });
+    }
     document.querySelector('#wb-category-dialog')?.close();
     categoryDialogTaskId = null;
   } catch (error) {
-    if (feedback) feedback.textContent = '建立失敗，請確認連線後重試。';
-    console.error('建立新分類失敗：', error.code || error.message);
+    if (feedback) feedback.textContent = '儲存失敗，請確認連線後重試。';
+    console.error('建立或更新分類失敗：', error.code || error.message);
   }
 });
 document.querySelectorAll('[data-close-category], #wb-category-cancel').forEach((button) => {
