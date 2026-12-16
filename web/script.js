@@ -1956,7 +1956,7 @@ function markCurrentEvent(eventRow) {
 
 function buildDueDateVirtualEventsForDay(dateKey, baseEvents = [], baseTasks = [], readOnly = false) {
   if (readOnly || !dateKey) return { eventsList: baseEvents, tasksList: baseTasks };
-  const normKey = (str) => String(str || '').replace(/\s+/g, '').toLowerCase();
+  const normKey = (str) => String(str || '').replace(/^準備[：:]/, '').replace(/\s+/g, '').toLowerCase();
   const existingEventNames = new Set(
     baseEvents.map((ev) => normKey(ev?.name)).filter(Boolean),
   );
@@ -2008,7 +2008,7 @@ function buildDueDateVirtualEventsForDay(dateKey, baseEvents = [], baseTasks = [
     const norm = normKey(t.name);
     if (!norm) return true;
     const isDaily = !t.externalListName || t.externalListName === 'Daily';
-    if (isDaily && (dueNormNames.has(norm) || nonDailyNormNames.has(norm))) {
+    if (isDaily && (existingEventNames.has(norm) || dueNormNames.has(norm) || nonDailyNormNames.has(norm))) {
       return false;
     }
     return true;
@@ -4375,11 +4375,11 @@ function renderWeekStrip() {
         || (highlightedNormName && String(entry.label || '').trim().toLowerCase() === highlightedNormName)
       ),
     );
-    // Deduplicate identical titles on the same day (preferring highlighted entry if active)
+    // Deduplicate identical titles on the same day (ignoring '準備：' prefix & whitespace; preferring highlighted entry)
     const dedupMap = new Map();
     const entries = [];
     rawEntries.forEach((entry) => {
-      const norm = String(entry.label || '').trim().toLowerCase();
+      const norm = String(entry.label || '').replace(/^準備[：:]/, '').replace(/\s+/g, '').toLowerCase();
       if (!norm) {
         entries.push(entry);
         return;
