@@ -4696,7 +4696,7 @@ async function dropTaskIntoBucket(taskId, targetBucket, targetDateKey) {
       ...datePatch,
       timeBucket: nextBucket,
       timeBucketLockedByWeb: true,
-      timelineAfterEventId: '',
+      timelineAfterEventId: null,
       timelineOrder: nextOrder,
       todayOrder: nextOrder,
       updatedAt: serverTimestamp(),
@@ -5460,15 +5460,29 @@ function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsL
   const activePeriod = showNowLine ? currentPeriodBucketId() : null;
   const nowMinutes = currentTaipeiMinutes();
 
-  const sortSlotTasks = (list) => {
+  const bucketRankMap = { morning: 1, afternoon: 2, evening: 3, unassigned: 4 };
+  const bucketMinutesMap = { morning: 540, afternoon: 840, evening: 1140 };
+  const getTaskBucketRank = (task) => bucketRankMap[resolveTaskBucket(task)] || 4;
+  const getTaskEffectiveMinutes = (task) => {
+    const exact = timeStringToMinutes(task?.reminderTime);
+    if (exact !== null) return exact;
+    return bucketMinutesMap[resolveTaskBucket(task)] ?? null;
+  };
+
+  const sortSlotTasks = (list, isUnified = false) => {
     list.sort((a, b) => {
+      if (isUnified) {
+        const ra = getTaskBucketRank(a);
+        const rb = getTaskBucketRank(b);
+        if (ra !== rb && ra < 4 && rb < 4) return ra - rb;
+      }
       const hasManualA = Number.isFinite(a.timelineOrder);
       const hasManualB = Number.isFinite(b.timelineOrder);
       if (hasManualA && hasManualB && a.timelineOrder !== b.timelineOrder) {
         return a.timelineOrder - b.timelineOrder;
       }
-      const ta = timeStringToMinutes(a.reminderTime);
-      const tb = timeStringToMinutes(b.reminderTime);
+      const ta = getTaskEffectiveMinutes(a);
+      const tb = getTaskEffectiveMinutes(b);
       if (ta !== null && tb !== null && ta !== tb) return ta - tb;
       if (ta !== null && tb === null) return -1;
       if (ta === null && tb !== null) return 1;
@@ -5493,13 +5507,15 @@ function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsL
 
     bucketTasks.forEach((task) => {
       const rawAfter = task.timelineAfterEventId || '';
+      const taskBucket = resolveTaskBucket(task);
+      const isNonMorningBucket = isUnified && (taskBucket === 'afternoon' || taskBucket === 'evening');
       let targetSlotKey;
       if (validEventIds.has(rawAfter)) {
         targetSlotKey = rawAfter;
-      } else if (task.timelineAfterEventId === '' && (sortedEvents.length > 0 || isActiveBucket)) {
+      } else if (task.timelineAfterEventId === '' && !isNonMorningBucket && (sortedEvents.length > 0 || isActiveBucket)) {
         targetSlotKey = '';
       } else {
-        const tMins = timeStringToMinutes(task.reminderTime);
+        const tMins = isUnified ? getTaskEffectiveMinutes(task) : timeStringToMinutes(task.reminderTime);
         if (tMins !== null && sortedEvents.length > 0) {
           let chosen = '';
           let chosenMins = -1;
@@ -5517,6 +5533,8 @@ function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsL
           } else {
             targetSlotKey = chosen;
           }
+        } else if (tMins !== null && isActiveBucket) {
+          targetSlotKey = tMins > nowMinutes ? '__now__' : '';
         } else {
           targetSlotKey = fallbackSlotKey;
         }
@@ -5524,7 +5542,7 @@ function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsL
       slotTasksMap.get(targetSlotKey).push(task);
     });
 
-    slotTasksMap.forEach(sortSlotTasks);
+    slotTasksMap.forEach((list) => sortSlotTasks(list, isUnified));
 
     const nextFutureMinutesAfter = (afterIdx) => {
       for (let i = afterIdx; i < sortedEvents.length; i += 1) {
@@ -6313,7 +6331,11 @@ function renderPlannerCategories() {
           toggleHighlightedMiscTask(linkedTask.id);
         }
       });
-      section.append(row, children);
+      const groupBox = document.createElement('div');
+      groupBox.className = 'wb-group-card';
+      groupBox.style.setProperty('--cat-color', catColor);
+      groupBox.append(row, children);
+      section.append(groupBox);
     });
     list.append(section);
   });
