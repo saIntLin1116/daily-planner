@@ -5195,12 +5195,31 @@ function buildV2TaskCard(task, {
   const pillsWrap = document.createElement('div');
   pillsWrap.className = 'v2-task-pills';
 
-  if (showSource && (task.externalListName || 'Daily')) {
-    const srcPill = document.createElement('span');
-    const sourceName = task.externalListName || 'Daily';
-    srcPill.className = `v2-source-pill ${sourceBadgeClass(sourceName)}`;
-    srcPill.textContent = sourceName;
-    pillsWrap.append(srcPill);
+  if (showSource) {
+    if (task.isSubtask && task.parentGroupId) {
+      const parentGroup = plannerGroups.find((g) => g.id === task.parentGroupId);
+      const parentLinkedTask = parentGroup?.linkedTaskId
+        ? tasks.find((t) => t.id === parentGroup.linkedTaskId)
+        : null;
+      const parentCat = plannerCategories.find((c) => c.id === (task.parentCategoryId || parentGroup?.categoryId));
+      const rawParentName = (parentLinkedTask?.name || parentGroup?.title || '').trim();
+      const shortParentName = rawParentName.replace(/^準備[：:]/, '').trim() || rawParentName;
+      const labelText = parentCat?.name && shortParentName
+        ? `${parentCat.name} · ${shortParentName}`
+        : (shortParentName || parentCat?.name || '子項目');
+      const parentPill = document.createElement('span');
+      parentPill.className = 'v2-parent-pill';
+      parentPill.style.setProperty('--pill-color', cardAccent);
+      parentPill.textContent = labelText;
+      parentPill.title = rawParentName ? `母項目：${rawParentName}` : labelText;
+      pillsWrap.append(parentPill);
+    } else if (task.externalListName || 'Daily') {
+      const srcPill = document.createElement('span');
+      const sourceName = task.externalListName || 'Daily';
+      srcPill.className = `v2-source-pill ${sourceBadgeClass(sourceName)}`;
+      srcPill.textContent = sourceName;
+      pillsWrap.append(srcPill);
+    }
   }
   if (task.dueDate) {
     const cd = dueCountdown;
