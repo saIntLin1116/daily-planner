@@ -3954,9 +3954,111 @@ body.ui-v2 .wb-group-title-text {
 }
 
 body.ui-v2 .wb-group-title::after {
+  display: none !important;
+  content: none !important;
+}
+
+body.ui-v2 .wb-group-subcount {
   flex: 0 0 auto;
-  margin-left: 0;
-  line-height: 1;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--v2-text-muted);
+  font-family: var(--v2-font-mono);
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+body.ui-v2 .wb-group-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  color: var(--v2-text-dim);
+  transition: transform 0.16s ease, color 0.16s ease;
+}
+
+body.ui-v2 .wb-group-chevron svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+body.ui-v2 .wb-group-title.is-expanded .wb-group-chevron {
+  transform: rotate(180deg);
+  color: var(--v2-text-main);
+}
+
+body.ui-v2 .wb-group-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v2-text-dim);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+body.ui-v2 .wb-group-edit:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--v2-text-main);
+}
+
+body.ui-v2 .wb-group-edit svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* --- Subtask Tree Trunk & Branch Lines (like Mino) + Highlight --- */
+body.ui-v2 .wb-subtasks {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  padding: 6px 0 2px 20px;
+  margin-left: 8px;
+}
+
+body.ui-v2 .wb-subtasks::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 8px;
+  left: 4px;
+  width: 2px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--cat-color, #f59e0b) 60%, transparent);
+}
+
+body.ui-v2 .wb-subtask-card {
+  position: relative;
+  overflow: visible !important;
+}
+
+body.ui-v2 .wb-subtask-card::before {
+  content: '';
+  position: absolute;
+  left: -16px;
+  top: 50%;
+  width: 14px;
+  height: 2px;
+  transform: translateY(-50%);
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--cat-color, #f59e0b) 55%, transparent);
+  pointer-events: none;
+}
+
+body.ui-v2 .wb-subtask-card.is-selected-highlight {
+  border-color: var(--highlight-color, #f59e0b) !important;
+  background: color-mix(in srgb, var(--highlight-color, #f59e0b) 16%, transparent) !important;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--highlight-color, #f59e0b) 45%, transparent), 0 6px 16px color-mix(in srgb, var(--highlight-color, #f59e0b) 20%, transparent);
 }
 
 body.ui-v2 .wb-filter-pill.is-drop-target {

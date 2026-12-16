@@ -5052,14 +5052,18 @@ function attachSwipeDrawerBehavior(card, swipeTrack) {
 function buildV2TaskCard(task, {
   readOnly = false, dateKey = null, showPlanToday = false, showSource = false,
   draggable = false, showPlannedDate = false, showLinkedCategory = false,
+  clickToHighlight = false,
 } = {}) {
   const card = document.createElement('article');
   const isDone = task.status === 'done';
   const dueCountdown = task.dueDate ? formatDueCountdown(task.dueDate) : null;
   const isUrgent = !isDone && (task.importance === 'high' || Boolean(dueCountdown?.urgent)
     || Boolean(task.plannedDate && task.plannedDate < taipeiDateKey()));
-  card.className = `v2-task-card${isDone ? ' is-done' : ''}${task.isSubtask ? ' is-category-subtask' : ''}${isUrgent ? ' is-urgent' : ''}`;
-  card.style.setProperty('--card-accent', taskUnifiedColor(task));
+  const isHighlighted = Boolean(clickToHighlight && !isDone && highlightedMiscTaskId === task.id);
+  const cardAccent = taskUnifiedColor(task);
+  card.className = `v2-task-card${isDone ? ' is-done' : ''}${task.isSubtask ? ' is-category-subtask' : ''}${isUrgent ? ' is-urgent' : ''}${isHighlighted ? ' is-selected-highlight' : ''}`;
+  card.style.setProperty('--card-accent', cardAccent);
+  card.style.setProperty('--highlight-color', cardAccent);
   card.dataset.id = task.id;
   card.dataset.dragLabel = task.name || '待辦項目';
 
@@ -5070,7 +5074,7 @@ function buildV2TaskCard(task, {
       if (e.target.closest('button')) { e.preventDefault(); return; }
       draggedTaskIdV2 = task.id;
       draggedDateKeyV2 = dateKey || null;
-      draggedFromMiscV2 = false;
+      draggedFromMiscV2 = Boolean(clickToHighlight || task.isSubtask);
       draggedTaskNameV2 = task.name || '待辦項目';
       card.classList.add('is-dragging');
       e.dataTransfer?.setData('text/plain', task.id);
@@ -5234,9 +5238,11 @@ function buildV2TaskCard(task, {
   attachSwipeDrawerBehavior(card, swipeTrack);
 
   if (!readOnly) {
-    card.title = dateKey
-      ? '點擊開啟編輯，按住可拖移時段或跨日'
-      : '點擊開啟編輯，按住可拖移至月曆、時間線或分類';
+    card.title = clickToHighlight
+      ? '單擊高亮日曆日期，點右側 ✏️ 或雙擊編輯，上下拖曳排序或拖至日曆排程'
+      : (dateKey
+        ? '點擊開啟編輯，按住可拖移時段或跨日'
+        : '點擊開啟編輯，按住可拖移至月曆、時間線或分類');
     card.addEventListener('click', (e) => {
       if (e.target.closest('button, input, a')) return;
       if (Date.now() - lastV2DragEndMs < 250) return;
@@ -5245,8 +5251,18 @@ function buildV2TaskCard(task, {
         swipeTrack.scrollTo({ left: 0, behavior: 'smooth' });
         return;
       }
+      if (clickToHighlight && !isDone) {
+        toggleHighlightedMiscTask(task.id);
+        return;
+      }
       openTaskEditor(task);
     });
+    if (clickToHighlight) {
+      card.addEventListener('dblclick', (e) => {
+        if (e.target.closest('button, input, a')) return;
+        openTaskEditor(task);
+      });
+    }
   }
 
   card.append(checkBtn, swipeTrack);
@@ -6013,6 +6029,31 @@ function applyPlannerCategoriesCollapsed(collapsed) {
   }
 }
 
+async function reorderPlannerSubtasks(groupId, draggedId, targetId, position = 'after') {
+  resetV2DragState();
+  if (!currentUser || !groupId || !draggedId || !targetId || draggedId === targetId) return;
+  const siblings = tasks
+    .filter((task) => task.isSubtask && task.parentGroupId === groupId)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || getCreatedTime(a) - getCreatedTime(b));
+  const ids = siblings.map((t) => t.id).filter((id) => id !== draggedId);
+  const targetIdx = ids.indexOf(targetId);
+  if (targetIdx === -1) return;
+  const insertIdx = position === 'before' ? targetIdx : targetIdx + 1;
+  ids.splice(insertIdx, 0, draggedId);
+  try {
+    const batch = writeBatch(db);
+    ids.forEach((id, idx) => {
+      batch.update(doc(db, 'users', currentUser.uid, 'tasks', id), {
+        order: idx,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    await batch.commit();
+  } catch (error) {
+    console.error('子項目排序失敗：', error.code || error.message);
+  }
+}
+
 function renderPlannerCategories() {
   const list = document.querySelector('#wb-categories-list');
   const dropzone = document.querySelector('#wb-new-cat-dropzone');
@@ -6107,6 +6148,10 @@ function renderPlannerCategories() {
       const linkedTask = tasks.find((task) => task.id === group.linkedTaskId);
       const isDone = linkedTask ? linkedTask.status === 'done' : group.status === 'done';
       const isHighlighted = Boolean(linkedTask && !isDone && highlightedMiscTaskId === linkedTask.id);
+      const subtasks = tasks.filter((task) => task.isSubtask && task.parentGroupId === group.id)
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || getCreatedTime(a) - getCreatedTime(b));
+      const doneSubtasksCount = subtasks.filter((task) => task.status === 'done').length;
+
       row.className = `wb-group${linkedTask ? ' is-draggable-group' : ''}${isHighlighted ? ' is-selected-highlight' : ''}`;
       row.style.setProperty('--cat-color', catColor);
       row.style.setProperty('--highlight-color', catColor);
@@ -6116,7 +6161,7 @@ function renderPlannerCategories() {
         row.dataset.dragLabel = linkedTask.name || group.title || '待辦項目';
         row.title = '拖曳可直接分配到上方日曆日期或時間線；點擊展開子項目並高亮日曆';
         row.addEventListener('dragstart', (event) => {
-          if (event.target.closest('input, a') || event.target.closest('.wb-group-check, .wb-group-unlink')) {
+          if (event.target.closest('input, a') || event.target.closest('.wb-group-check, .wb-group-edit, .wb-group-unlink')) {
             event.preventDefault();
             return;
           }
@@ -6139,17 +6184,49 @@ function renderPlannerCategories() {
       check.textContent = isDone ? '✓' : '';
       check.setAttribute('aria-label', isDone ? `復原「${group.title}」` : `完成「${group.title}」`);
       check.addEventListener('click', () => { void togglePlannerGroup(group); });
+
       const expand = document.createElement('button');
       expand.type = 'button';
       expand.className = 'wb-group-title';
       if (isDone) expand.classList.add('is-done');
       const titleText = document.createElement('span');
       titleText.className = 'wb-group-title-text';
-      titleText.textContent = group.title || '未命名項目';
+      titleText.textContent = linkedTask?.name || group.title || '未命名項目';
       expand.append(titleText);
+
+      if (subtasks.length > 0) {
+        const subCount = document.createElement('span');
+        subCount.className = 'wb-group-subcount';
+        subCount.textContent = `${doneSubtasksCount}/${subtasks.length}`;
+        subCount.title = `已完成 ${doneSubtasksCount} / 共 ${subtasks.length} 個子項目`;
+        expand.append(subCount);
+      }
+
+      const chevron = document.createElement('span');
+      chevron.className = 'wb-group-chevron';
+      chevron.setAttribute('aria-hidden', 'true');
+      chevron.append(createCardSvgIcon(['M3 5.25L7 9.25L11 5.25']));
+      expand.append(chevron);
+
       const isExpandedInitially = expandedPlannerGroupIds.has(group.id);
       expand.setAttribute('aria-expanded', String(isExpandedInitially));
       if (isExpandedInitially) expand.classList.add('is-expanded');
+
+      const rowActions = [check, expand];
+      if (linkedTask) {
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'wb-group-edit';
+        editBtn.append(createCardSvgIcon(['M11.4 2.6a1.4 1.4 0 0 1 2 2L5.3 12.7L2.3 13.5l.8-3z']));
+        editBtn.setAttribute('aria-label', `編輯「${linkedTask.name}」`);
+        editBtn.title = '編輯母項目';
+        editBtn.addEventListener('click', (event) => {
+          event.stopPropagation();
+          openTaskEditor(linkedTask);
+        });
+        rowActions.push(editBtn);
+      }
+
       const unlink = document.createElement('button');
       unlink.type = 'button';
       unlink.className = 'wb-group-unlink';
@@ -6159,16 +6236,50 @@ function renderPlannerCategories() {
         try { await deleteDoc(doc(db, 'users', currentUser.uid, 'plannerGroups', group.id)); }
         catch (error) { console.error('移除分類項目失敗：', error.code || error.message); }
       });
-      row.append(check, expand, unlink);
+      rowActions.push(unlink);
+      row.append(...rowActions);
 
       const children = document.createElement('div');
       children.className = 'wb-subtasks';
+      children.style.setProperty('--cat-color', catColor);
       children.hidden = !isExpandedInitially;
-      const subtasks = tasks.filter((task) => task.isSubtask && task.parentGroupId === group.id)
-        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || getCreatedTime(a) - getCreatedTime(b));
       subtasks.forEach((task) => {
-        const card = buildV2TaskCard(task, { draggable: true, showSource: false });
+        const card = buildV2TaskCard(task, {
+          draggable: true,
+          showSource: false,
+          showPlannedDate: true,
+          clickToHighlight: true,
+        });
         card.classList.add('wb-subtask-card');
+        card.dataset.parentGroupId = group.id;
+        card.addEventListener('dragover', (event) => {
+          if (!draggedTaskIdV2 || draggedTaskIdV2 === task.id) return;
+          const draggedTask = tasks.find((t) => t.id === draggedTaskIdV2);
+          if (!draggedTask || !draggedTask.isSubtask || draggedTask.parentGroupId !== group.id) return;
+          event.preventDefault();
+          event.stopPropagation();
+          clearV2SlotDropIndicators();
+          const rect = card.getBoundingClientRect();
+          const pos = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+          card.classList.add(pos === 'before' ? 'is-drop-before' : 'is-drop-after');
+        });
+        card.addEventListener('dragleave', (event) => {
+          if (!card.contains(event.relatedTarget)) {
+            card.classList.remove('is-drop-before', 'is-drop-after');
+          }
+        });
+        card.addEventListener('drop', (event) => {
+          const draggedId = draggedTaskIdV2 || event.dataTransfer?.getData('text/plain');
+          if (!draggedId || draggedId === task.id) return;
+          const draggedTask = tasks.find((t) => t.id === draggedId);
+          if (!draggedTask || !draggedTask.isSubtask || draggedTask.parentGroupId !== group.id) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const rect = card.getBoundingClientRect();
+          const pos = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+          card.classList.remove('is-drop-before', 'is-drop-after');
+          void reorderPlannerSubtasks(group.id, draggedId, task.id, pos);
+        });
         attachMobileLongPressDrag(card, task.id, null, section);
         children.append(card);
       });
@@ -7493,7 +7604,7 @@ document.addEventListener('keydown', (event) => {
 
 document.addEventListener('click', (event) => {
   if (!highlightedMiscTaskId) return;
-  if (event.target.closest('.wb-misc-item, .wb-group, .week-day-cell, #week-show-tasks-toggle, [data-week-mode], #week-prev-btn, #week-next-btn, #week-today-btn')) {
+  if (event.target.closest('.wb-misc-item, .wb-group, .wb-subtask-card, .week-day-cell, #week-show-tasks-toggle, [data-week-mode], #week-prev-btn, #week-next-btn, #week-today-btn')) {
     return;
   }
   toggleHighlightedMiscTask(null);
