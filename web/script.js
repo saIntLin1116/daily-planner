@@ -1959,8 +1959,13 @@ function buildDueDateVirtualEventsForDay(dateKey, baseEvents = [], baseTasks = [
   const existingEventNames = new Set(
     baseEvents.map((ev) => String(ev?.name || '').trim().toLowerCase()).filter(Boolean),
   );
-  const dueTasksForDay = tasks.filter((t) => t.status !== 'done' && !t.isSubtask && t.dueDate === dateKey);
-  if (!dueTasksForDay.length) return { eventsList: baseEvents, tasksList: baseTasks };
+  const dueTasksForDay = tasks.filter((t) => {
+    if (t.status === 'done' || t.isSubtask) return false;
+    if (t.dueDate === dateKey) return true;
+    const linkedGroup = plannerGroupsForTask(t.id)[0];
+    if (linkedGroup?.dueDate === dateKey) return true;
+    return false;
+  });
 
   const dueTaskIds = new Set(dueTasksForDay.map((t) => t.id));
   const dueNormNames = new Set(
@@ -1989,11 +1994,20 @@ function buildDueDateVirtualEventsForDay(dateKey, baseEvents = [], baseTasks = [
     });
   });
 
+  // Also collect non-Daily task names on this day so duplicate Daily copies are hidden
+  const nonDailyNormNames = new Set(
+    baseTasks
+      .filter((t) => t.externalListName && t.externalListName !== 'Daily')
+      .map((t) => String(t.name || '').trim().toLowerCase())
+      .filter(Boolean),
+  );
+
   const filteredTasks = baseTasks.filter((t) => {
     if (dueTaskIds.has(t.id)) return false;
     const norm = String(t.name || '').trim().toLowerCase();
-    // Hide duplicate Daily mirror/copy of the same due-date task on its due day
-    if (norm && dueNormNames.has(norm) && (!t.externalListName || t.externalListName === 'Daily')) {
+    if (!norm) return true;
+    const isDaily = !t.externalListName || t.externalListName === 'Daily';
+    if (isDaily && (dueNormNames.has(norm) || nonDailyNormNames.has(norm))) {
       return false;
     }
     return true;
