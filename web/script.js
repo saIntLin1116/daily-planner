@@ -1956,8 +1956,9 @@ function markCurrentEvent(eventRow) {
 
 function buildDueDateVirtualEventsForDay(dateKey, baseEvents = [], baseTasks = [], readOnly = false) {
   if (readOnly || !dateKey) return { eventsList: baseEvents, tasksList: baseTasks };
+  const normKey = (str) => String(str || '').replace(/\s+/g, '').toLowerCase();
   const existingEventNames = new Set(
-    baseEvents.map((ev) => String(ev?.name || '').trim().toLowerCase()).filter(Boolean),
+    baseEvents.map((ev) => normKey(ev?.name)).filter(Boolean),
   );
   const dueTasksForDay = tasks.filter((t) => {
     if (t.status === 'done' || t.isSubtask) return false;
@@ -1969,11 +1970,11 @@ function buildDueDateVirtualEventsForDay(dateKey, baseEvents = [], baseTasks = [
 
   const dueTaskIds = new Set(dueTasksForDay.map((t) => t.id));
   const dueNormNames = new Set(
-    dueTasksForDay.map((t) => String(t.name || '').trim().toLowerCase()).filter(Boolean),
+    dueTasksForDay.map((t) => normKey(t.name)).filter(Boolean),
   );
   const virtualEvents = [];
   dueTasksForDay.forEach((task) => {
-    const norm = String(task.name || '').trim().toLowerCase();
+    const norm = normKey(task.name);
     if (norm && existingEventNames.has(norm)) return;
     const cleanTime = task.reminderTime && task.reminderTime !== '00:00' ? task.reminderTime : '';
     const linkedGroup = plannerGroupsForTask(task.id)[0];
@@ -1998,13 +1999,13 @@ function buildDueDateVirtualEventsForDay(dateKey, baseEvents = [], baseTasks = [
   const nonDailyNormNames = new Set(
     baseTasks
       .filter((t) => t.externalListName && t.externalListName !== 'Daily')
-      .map((t) => String(t.name || '').trim().toLowerCase())
+      .map((t) => normKey(t.name))
       .filter(Boolean),
   );
 
   const filteredTasks = baseTasks.filter((t) => {
     if (dueTaskIds.has(t.id)) return false;
-    const norm = String(t.name || '').trim().toLowerCase();
+    const norm = normKey(t.name);
     if (!norm) return true;
     const isDaily = !t.externalListName || t.externalListName === 'Daily';
     if (isDaily && (dueNormNames.has(norm) || nonDailyNormNames.has(norm))) {
