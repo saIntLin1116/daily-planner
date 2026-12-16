@@ -4079,6 +4079,19 @@ body.ui-v2 .wb-group-card > .wb-group {
   margin-top: 0;
 }
 
+/* --- Stepped Duration Height for Timeline Task Cards Only --- */
+body.ui-v2 .day-buckets-timeline .v2-task-card.is-dur-sm {
+  min-height: 56px;
+}
+
+body.ui-v2 .day-buckets-timeline .v2-task-card.is-dur-md {
+  min-height: 72px;
+}
+
+body.ui-v2 .day-buckets-timeline .v2-task-card.is-dur-lg {
+  min-height: 90px;
+}
+
 body.ui-v2 .wb-filter-pill.is-drop-target {
   border-color: #76bcb5 !important;
   background: rgba(118, 188, 181, 0.24) !important;

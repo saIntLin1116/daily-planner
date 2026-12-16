@@ -1954,16 +1954,70 @@ function markCurrentEvent(eventRow) {
   eventRow.querySelector('.today-event-copy')?.append(badge);
 }
 
+function buildDueDateVirtualEventsForDay(dateKey, baseEvents = [], baseTasks = [], readOnly = false) {
+  if (readOnly || !dateKey) return { eventsList: baseEvents, tasksList: baseTasks };
+  const existingEventNames = new Set(
+    baseEvents.map((ev) => String(ev?.name || '').trim().toLowerCase()).filter(Boolean),
+  );
+  const dueTasksForDay = tasks.filter((t) => t.status !== 'done' && !t.isSubtask && t.dueDate === dateKey);
+  if (!dueTasksForDay.length) return { eventsList: baseEvents, tasksList: baseTasks };
+
+  const dueTaskIds = new Set(dueTasksForDay.map((t) => t.id));
+  const dueNormNames = new Set(
+    dueTasksForDay.map((t) => String(t.name || '').trim().toLowerCase()).filter(Boolean),
+  );
+  const virtualEvents = [];
+  dueTasksForDay.forEach((task) => {
+    const norm = String(task.name || '').trim().toLowerCase();
+    if (norm && existingEventNames.has(norm)) return;
+    const cleanTime = task.reminderTime && task.reminderTime !== '00:00' ? task.reminderTime : '';
+    const linkedGroup = plannerGroupsForTask(task.id)[0];
+    const linkedCat = linkedGroup ? plannerCategories.find((c) => c.id === linkedGroup.categoryId) : null;
+    virtualEvents.push({
+      id: `due-task-${task.id}`,
+      isDueTaskEvent: true,
+      sourceTask: task,
+      name: task.name,
+      date: dateKey,
+      allDay: !cleanTime,
+      startTime: cleanTime,
+      endTime: '',
+      time: cleanTime,
+      note: task.note || '',
+      category: linkedCat?.name || task.externalListName || '截止日',
+      customColor: taskUnifiedColor(task),
+    });
+  });
+
+  const filteredTasks = baseTasks.filter((t) => {
+    if (dueTaskIds.has(t.id)) return false;
+    const norm = String(t.name || '').trim().toLowerCase();
+    // Hide duplicate Daily mirror/copy of the same due-date task on its due day
+    if (norm && dueNormNames.has(norm) && (!t.externalListName || t.externalListName === 'Daily')) {
+      return false;
+    }
+    return true;
+  });
+
+  return {
+    eventsList: [...baseEvents, ...virtualEvents],
+    tasksList: filteredTasks,
+  };
+}
+
 function renderTodayTimeline() {
   if (!todayList) return;
   if (draggedTaskIdV2) parkActiveDraggedCardForRerender(todayList);
   const dateKey = selectedPlannerDateKey || taipeiDateKey();
   const readOnly = plannerDayMode() === 'history';
   const allTimelineTasks = getTimelineSourceTasks();
-  const todayTasks = showCompletedTimelineTasks
+  const rawTodayTasks = showCompletedTimelineTasks
     ? allTimelineTasks
     : allTimelineTasks.filter((task) => task.status !== 'done');
-  const todayEvents = todayTimelineEvents(dateKey);
+  const rawTodayEvents = todayTimelineEvents(dateKey);
+  const { eventsList: todayEvents, tasksList: todayTasks } = buildDueDateVirtualEventsForDay(
+    dateKey, rawTodayEvents, rawTodayTasks, readOnly,
+  );
   const completedCount = allTimelineTasks.filter((task) => task.status === 'done').length;
   toggleCompletedTimelineButton.hidden = completedCount === 0;
   toggleCompletedTimelineButton.textContent = showCompletedTimelineTasks ? '隱藏已完成' : '顯示已完成';
@@ -4280,20 +4334,23 @@ function renderWeekStrip() {
         time: event.allDay ? '全天' : (event.startTime || event.time || ''),
         label: event.name || '未命名行程',
       })),
-      ...(includeTasksOnCell ? doTasks.map((task) => ({
+      ...allDueTasks.map((task) => {
+        const cleanTime = task.reminderTime && task.reminderTime !== '00:00' ? task.reminderTime : '';
+        return {
+          kind: 'event',
+          taskId: task.id,
+          color: taskUnifiedColor(task) || '#f59e0b',
+          minutes: cleanTime ? (timeStringToMinutes(cleanTime) ?? -1) : -1,
+          time: cleanTime || '截止',
+          label: task.name,
+        };
+      }),
+      ...(includeTasksOnCell ? doTasks.filter((t) => t.dueDate !== dateKey).map((task) => ({
         kind: 'do',
         taskId: task.id,
         color: taskUnifiedColor(task),
         minutes: timeStringToMinutes(task.reminderTime) ?? 9998,
-        time: task.reminderTime || '',
-        label: task.name,
-      })) : []),
-      ...(includeTasksOnCell ? dueTasks.map((task) => ({
-        kind: 'due',
-        taskId: task.id,
-        color: taskUnifiedColor(task) || '#e06c75',
-        minutes: 9999,
-        time: '截止',
+        time: (task.reminderTime && task.reminderTime !== '00:00') ? task.reminderTime : '',
         label: task.name,
       })) : []),
     ];
@@ -5061,7 +5118,14 @@ function buildV2TaskCard(task, {
     || Boolean(task.plannedDate && task.plannedDate < taipeiDateKey()));
   const isHighlighted = Boolean(clickToHighlight && !isDone && highlightedMiscTaskId === task.id);
   const cardAccent = taskUnifiedColor(task);
-  card.className = `v2-task-card${isDone ? ' is-done' : ''}${task.isSubtask ? ' is-category-subtask' : ''}${isUrgent ? ' is-urgent' : ''}${isHighlighted ? ' is-selected-highlight' : ''}`;
+  let durationClass = '';
+  if (dateKey && Number.isFinite(Number(task.estimatedMinutes))) {
+    const mins = Number(task.estimatedMinutes);
+    if (mins > 120) durationClass = ' is-dur-lg';
+    else if (mins > 60) durationClass = ' is-dur-md';
+    else if (mins > 30) durationClass = ' is-dur-sm';
+  }
+  card.className = `v2-task-card${isDone ? ' is-done' : ''}${task.isSubtask ? ' is-category-subtask' : ''}${isUrgent ? ' is-urgent' : ''}${isHighlighted ? ' is-selected-highlight' : ''}${durationClass}`;
   card.style.setProperty('--card-accent', cardAccent);
   card.style.setProperty('--highlight-color', cardAccent);
   card.dataset.id = task.id;
@@ -5271,9 +5335,9 @@ function buildV2TaskCard(task, {
 
 function buildV2EventCard(item, { readOnly = false } = {}) {
   const row = document.createElement('article');
-  row.className = 'v2-event-card';
+  row.className = `v2-event-card${item.isDueTaskEvent ? ' is-due-task-event' : ''}`;
   row.dataset.eventId = item.id;
-  const color = eventCategoryColor(item.category);
+  const color = item.customColor || eventCategoryColor(item.category);
   row.style.setProperty('--cat-color', color);
   row.style.borderColor = `${color}59`;
   row.style.backgroundColor = `${color}14`;
@@ -5284,10 +5348,12 @@ function buildV2EventCard(item, { readOnly = false } = {}) {
   timeCol.className = 'v2-event-time';
   const timeStrong = document.createElement('strong');
   timeStrong.textContent = item.allDay
-    ? '全天'
+    ? (item.isDueTaskEvent ? '截止日' : '全天')
     : (item.endTime ? `${item.startTime}–${item.endTime}` : (item.startTime || '未設時間'));
   const timeSub = document.createElement('span');
-  timeSub.textContent = item.calendarProvider === 'google' ? 'Google 日曆' : '固定行程';
+  timeSub.textContent = item.isDueTaskEvent
+    ? '到期行程'
+    : (item.calendarProvider === 'google' ? 'Google 日曆' : '固定行程');
   timeCol.append(timeStrong, timeSub);
 
   const copy = document.createElement('div');
@@ -5317,28 +5383,44 @@ function buildV2EventCard(item, { readOnly = false } = {}) {
   right.append(catPill);
 
   if (!readOnly) {
-    const editBtn = document.createElement('button');
-    editBtn.type = 'button';
-    editBtn.className = 'v2-text-action';
-    editBtn.textContent = '編輯';
-    editBtn.addEventListener('click', () => openEventEditor(item));
-    const delBtn = document.createElement('button');
-    delBtn.type = 'button';
-    delBtn.className = 'v2-text-action is-danger';
-    delBtn.textContent = '刪除';
-    delBtn.addEventListener('click', async () => {
-      const prompt = item.recurrenceGroupId
-        ? `確定只刪除「${item.name}」這一天的重複行程？`
-        : `確定刪除行程「${item.name}」？`;
-      if (!window.confirm(prompt)) return;
-      try {
-        if (item.date < taipeiDateKey()) await ensureHistoricalSnapshot(item.date);
-        await deleteDoc(doc(db, 'users', currentUser.uid, 'events', item.id));
-      } catch (err) {
-        console.error('刪除行程失敗：', err);
-      }
-    });
-    right.append(editBtn, delBtn);
+    if (item.isDueTaskEvent && item.sourceTask) {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'v2-text-action';
+      editBtn.textContent = '編輯';
+      editBtn.addEventListener('click', () => openTaskEditor(item.sourceTask));
+      const doneBtn = document.createElement('button');
+      doneBtn.type = 'button';
+      doneBtn.className = 'v2-text-action';
+      doneBtn.textContent = '完成';
+      doneBtn.addEventListener('click', () => {
+        void saveTaskStatus(item.sourceTask, 'done', 'today');
+      });
+      right.append(editBtn, doneBtn);
+    } else {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'v2-text-action';
+      editBtn.textContent = '編輯';
+      editBtn.addEventListener('click', () => openEventEditor(item));
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'v2-text-action is-danger';
+      delBtn.textContent = '刪除';
+      delBtn.addEventListener('click', async () => {
+        const prompt = item.recurrenceGroupId
+          ? `確定只刪除「${item.name}」這一天的重複行程？`
+          : `確定刪除行程「${item.name}」？`;
+        if (!window.confirm(prompt)) return;
+        try {
+          if (item.date < taipeiDateKey()) await ensureHistoricalSnapshot(item.date);
+          await deleteDoc(doc(db, 'users', currentUser.uid, 'events', item.id));
+        } catch (err) {
+          console.error('刪除行程失敗：', err);
+        }
+      });
+      right.append(editBtn, delBtn);
+    }
   }
 
   row.append(bar, timeCol, copy, right);
@@ -5915,11 +5997,11 @@ function renderCalendarDayTimeline() {
   const container = document.querySelector('#calendar-day-timeline');
   if (!container) return;
   const dateKey = selectedDateKey || taipeiDateKey();
-  const dayEvents = eventsForDate(dateKey);
-  const plannedTasks = getTasksForDate(dateKey, true);
-  const seenIds = new Set(plannedTasks.map((t) => t.id));
-  const dueTasksForDay = tasks.filter((t) => t.dueDate === dateKey && !seenIds.has(t.id));
-  const dayTasks = [...plannedTasks, ...dueTasksForDay];
+  const rawDayEvents = eventsForDate(dateKey);
+  const rawDayTasks = getTasksForDate(dateKey, true);
+  const { eventsList: dayEvents, tasksList: dayTasks } = buildDueDateVirtualEventsForDay(
+    dateKey, rawDayEvents, rawDayTasks, false,
+  );
 
   updateCount(scheduleCount, dayEvents.length + dayTasks.length, '個安排');
   scheduleEmpty.hidden = (dayEvents.length + dayTasks.length) > 0 || !currentUser;
