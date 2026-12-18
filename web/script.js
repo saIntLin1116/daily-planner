@@ -5312,16 +5312,39 @@ function buildV2TaskCard(task, {
 
   const actions = document.createElement('div');
   actions.className = 'v2-card-actions';
+  const alreadyPlannedToday = showPlanToday && isTaskPlannedOnDate(task, taipeiDateKey());
   if (showPlanToday && !readOnly) {
     const planBtn = document.createElement('button');
     planBtn.type = 'button';
-    planBtn.className = 'pill-btn is-accent';
-    planBtn.textContent = '排入今日';
+    planBtn.className = `pill-btn${alreadyPlannedToday ? ' is-planned-today' : ' is-accent'}`;
+    planBtn.textContent = alreadyPlannedToday ? '已在今日' : '排入今日';
+    planBtn.disabled = alreadyPlannedToday;
     planBtn.addEventListener('click', (event) => {
       event.stopPropagation();
+      if (planBtn.disabled) return;
+      planBtn.disabled = true;
+      planBtn.textContent = '已加入';
+      if (navigator.vibrate) navigator.vibrate(10);
       void moveTaskToDate(task, taipeiDateKey());
     });
     actions.append(planBtn);
+
+    const mobilePlanBtn = document.createElement('button');
+    mobilePlanBtn.type = 'button';
+    mobilePlanBtn.className = `v2-mobile-plan-btn${alreadyPlannedToday ? ' is-planned-today' : ''}`;
+    mobilePlanBtn.textContent = alreadyPlannedToday ? '今日 ✓' : '＋今日';
+    mobilePlanBtn.disabled = alreadyPlannedToday;
+    mobilePlanBtn.setAttribute('aria-label', alreadyPlannedToday ? `「${task.name}」已在今日時間線` : `將「${task.name}」加入今日`);
+    mobilePlanBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (mobilePlanBtn.disabled) return;
+      mobilePlanBtn.disabled = true;
+      mobilePlanBtn.classList.add('is-planned-today');
+      mobilePlanBtn.textContent = '今日 ✓';
+      if (navigator.vibrate) navigator.vibrate(10);
+      void moveTaskToDate(task, taipeiDateKey());
+    });
+    copy.append(mobilePlanBtn);
   }
   if (!readOnly) {
     if ((dateKey || showPlannedDate) && taskPlannedDates.length) {

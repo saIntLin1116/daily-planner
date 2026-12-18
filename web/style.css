@@ -4248,6 +4248,47 @@ body.ui-v2 .wb-group-check.is-check-pop {
   }
 }
 
+/* --- Direct Mobile "加入今日" Button on Inbox Cards --- */
+body.ui-v2 .v2-mobile-plan-btn {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  body.ui-v2 .v2-mobile-plan-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    min-height: 28px;
+    padding: 0 9px;
+    margin-left: auto;
+    border: 1px solid rgba(118, 188, 181, 0.52);
+    border-radius: 999px;
+    background: rgba(118, 188, 181, 0.16);
+    color: #dff7f4;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    cursor: pointer;
+    transition: transform 0.12s ease, background-color 0.12s ease;
+  }
+
+  body.ui-v2 .v2-mobile-plan-btn:active {
+    transform: scale(0.92);
+  }
+
+  body.ui-v2 .v2-mobile-plan-btn.is-planned-today {
+    border-color: rgba(148, 163, 184, 0.25);
+    background: rgba(148, 163, 184, 0.1);
+    color: var(--v2-text-muted);
+    cursor: default;
+  }
+}
+
 body.ui-v2 .wb-filter-pill.is-drop-target {
   border-color: #76bcb5 !important;
   background: rgba(118, 188, 181, 0.24) !important;
