@@ -4306,6 +4306,50 @@ body.ui-v2 .v2-mobile-plan-btn {
   }
 }
 
+/* --- Collapsible Planner Category Blocks --- */
+body.ui-v2 .wb-category-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+body.ui-v2 .wb-category-toggle-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+body.ui-v2 .wb-category-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--v2-text-dim);
+  transition: transform 0.16s ease, color 0.16s ease;
+}
+
+body.ui-v2 .wb-category-chevron svg {
+  width: 11px;
+  height: 11px;
+  display: block;
+}
+
+body.ui-v2 .wb-category-toggle-btn.is-collapsed .wb-category-chevron {
+  transform: rotate(-90deg);
+}
+
+body.ui-v2 .wb-category-body[hidden] {
+  display: none;
+}
+
 body.ui-v2 .wb-filter-pill.is-drop-target {
   border-color: #76bcb5 !important;
   background: rgba(118, 188, 181, 0.24) !important;

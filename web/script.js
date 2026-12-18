@@ -330,6 +330,21 @@ let showTasksInWeekCalendar = (() => {
 })();
 let highlightedMiscTaskId = null;
 const expandedPlannerGroupIds = new Set();
+const COLLAPSED_PLANNER_CATS_KEY = 'dailyPlannerCollapsedCategories';
+const collapsedPlannerCategoryIds = new Set((() => {
+  try {
+    const raw = window.localStorage.getItem(COLLAPSED_PLANNER_CATS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+})());
+function saveCollapsedPlannerCategories() {
+  try {
+    window.localStorage.setItem(COLLAPSED_PLANNER_CATS_KEY, JSON.stringify([...collapsedPlannerCategoryIds]));
+  } catch { /* ignore */ }
+}
 function setShowTasksInWeekCalendar(nextValue) {
   showTasksInWeekCalendar = Boolean(nextValue);
   try {
@@ -6271,8 +6286,14 @@ function renderPlannerCategories() {
       event.preventDefault();
       section.classList.remove('is-drop-target');
       const taskId = draggedTaskIdV2 || event.dataTransfer?.getData('text/plain');
-      if (taskId) void createPlannerGroupFromTask(taskId, category);
+      if (taskId) {
+        if (collapsedPlannerCategoryIds.delete(category.id)) saveCollapsedPlannerCategories();
+        void createPlannerGroupFromTask(taskId, category);
+      }
     });
+
+    const isCategoryCollapsed = collapsedPlannerCategoryIds.has(category.id);
+    section.classList.toggle('is-category-collapsed', isCategoryCollapsed);
 
     const head = document.createElement('header');
     head.className = 'wb-category-head';
@@ -6288,9 +6309,19 @@ function renderPlannerCategories() {
       event.stopPropagation();
       openPlannerCategoryDialog(null, category.id);
     });
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = `wb-category-toggle-btn${isCategoryCollapsed ? ' is-collapsed' : ''}`;
+    toggleBtn.setAttribute('aria-expanded', String(!isCategoryCollapsed));
+    toggleBtn.title = isCategoryCollapsed ? `展開「${category.name}」` : `收合「${category.name}」`;
     const title = document.createElement('h4');
     title.textContent = category.name;
-    headLeft.append(colorBtn, title);
+    const catChevron = document.createElement('span');
+    catChevron.className = 'wb-category-chevron';
+    catChevron.setAttribute('aria-hidden', 'true');
+    catChevron.append(createCardSvgIcon(['M3 5.25L7 9.25L11 5.25']));
+    toggleBtn.append(title, catChevron);
+    headLeft.append(colorBtn, toggleBtn);
     const headRight = document.createElement('div');
     headRight.className = 'wb-category-head-right';
     const count = document.createElement('span');
@@ -6305,6 +6336,23 @@ function renderPlannerCategories() {
     headRight.append(count, addGroupBtn);
     head.append(headLeft, headRight);
     section.append(head);
+
+    const catBody = document.createElement('div');
+    catBody.className = 'wb-category-body';
+    catBody.hidden = isCategoryCollapsed;
+    section.append(catBody);
+
+    toggleBtn.addEventListener('click', () => {
+      const nextCollapsed = !collapsedPlannerCategoryIds.has(category.id);
+      if (nextCollapsed) collapsedPlannerCategoryIds.add(category.id);
+      else collapsedPlannerCategoryIds.delete(category.id);
+      saveCollapsedPlannerCategories();
+      section.classList.toggle('is-category-collapsed', nextCollapsed);
+      toggleBtn.classList.toggle('is-collapsed', nextCollapsed);
+      toggleBtn.setAttribute('aria-expanded', String(!nextCollapsed));
+      toggleBtn.title = nextCollapsed ? `展開「${category.name}」` : `收合「${category.name}」`;
+      catBody.hidden = nextCollapsed;
+    });
 
     const createGroupForm = document.createElement('form');
     createGroupForm.className = 'wb-group-create-form';
@@ -6322,6 +6370,13 @@ function renderPlannerCategories() {
     createGroupSubmit.textContent = '新增';
     createGroupForm.append(createGroupInput, createGroupDate, createGroupSubmit);
     addGroupBtn.addEventListener('click', () => {
+      if (collapsedPlannerCategoryIds.delete(category.id)) {
+        saveCollapsedPlannerCategories();
+        section.classList.remove('is-category-collapsed');
+        toggleBtn.classList.remove('is-collapsed');
+        toggleBtn.setAttribute('aria-expanded', 'true');
+        catBody.hidden = false;
+      }
       createGroupForm.hidden = !createGroupForm.hidden;
       if (!createGroupForm.hidden) createGroupInput.focus();
     });
@@ -6334,7 +6389,7 @@ function renderPlannerCategories() {
       createGroupDate.value = '';
       createGroupForm.hidden = true;
     });
-    section.append(createGroupForm);
+    catBody.append(createGroupForm);
 
     groups.forEach((group) => {
       const row = document.createElement('article');
@@ -6523,7 +6578,7 @@ function renderPlannerCategories() {
       groupBox.className = 'wb-group-card';
       groupBox.style.setProperty('--cat-color', catColor);
       groupBox.append(row, children);
-      section.append(groupBox);
+      catBody.append(groupBox);
     });
     list.append(section);
   });
