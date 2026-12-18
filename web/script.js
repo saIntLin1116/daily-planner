@@ -2865,6 +2865,38 @@ function startUserData(user) {
   });
 }
 
+async function handleOptimisticTaskToggle(task, { checkBtn, cardEl, titleEl, source = 'inbox', onToggle = null } = {}) {
+  if (!task || !checkBtn || checkBtn.dataset.busy === '1') return;
+  const wasDone = task.status === 'done';
+  const nextDone = !wasDone;
+  checkBtn.dataset.busy = '1';
+  checkBtn.classList.toggle('is-done', nextDone);
+  checkBtn.textContent = nextDone ? '✓' : '';
+  checkBtn.classList.remove('is-check-pop');
+  void checkBtn.offsetWidth;
+  checkBtn.classList.add('is-check-pop');
+  cardEl?.classList.toggle('is-done', nextDone);
+  titleEl?.classList.toggle('is-done', nextDone);
+  if (navigator.vibrate) navigator.vibrate(10);
+  try {
+    if (onToggle) {
+      await onToggle();
+    } else if (wasDone) {
+      await undoTaskCompletion(task);
+    } else {
+      await saveTaskStatus(task, 'done', source);
+    }
+  } catch (error) {
+    checkBtn.classList.toggle('is-done', wasDone);
+    checkBtn.textContent = wasDone ? '✓' : '';
+    cardEl?.classList.toggle('is-done', wasDone);
+    titleEl?.classList.toggle('is-done', wasDone);
+    console.error('切換待辦狀態失敗：', error?.code || error?.message || error);
+  } finally {
+    delete checkBtn.dataset.busy;
+  }
+}
+
 async function saveTaskStatus(task, status, source = 'inbox') {
   if (task.plannedDate && task.plannedDate < taipeiDateKey()) await ensureHistoricalSnapshot(task.plannedDate);
   const uid = currentUser.uid;
@@ -5170,10 +5202,15 @@ function buildV2TaskCard(task, {
   checkBtn.textContent = isDone ? '✓' : '';
   checkBtn.disabled = readOnly;
   checkBtn.setAttribute('aria-label', isDone ? `復原「${task.name}」` : `完成「${task.name}」`);
-  checkBtn.addEventListener('click', async () => {
+  checkBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
     if (readOnly) return;
-    if (isDone) await undoTaskCompletion(task);
-    else await saveTaskStatus(task, 'done', dateKey ? 'today' : 'inbox');
+    void handleOptimisticTaskToggle(task, {
+      checkBtn,
+      cardEl: card,
+      titleEl: title,
+      source: dateKey ? 'today' : 'inbox',
+    });
   });
 
   const swipeTrack = document.createElement('div');
@@ -6317,7 +6354,19 @@ function renderPlannerCategories() {
       check.className = `wb-group-check${isDone ? ' is-done' : ''}`;
       check.textContent = isDone ? '✓' : '';
       check.setAttribute('aria-label', isDone ? `復原「${group.title}」` : `完成「${group.title}」`);
-      check.addEventListener('click', () => { void togglePlannerGroup(group); });
+      check.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (linkedTask) {
+          void handleOptimisticTaskToggle(linkedTask, {
+            checkBtn: check,
+            cardEl: row,
+            titleEl: expand,
+            onToggle: () => togglePlannerGroup(group),
+          });
+        } else {
+          void togglePlannerGroup(group);
+        }
+      });
 
       const expand = document.createElement('button');
       expand.type = 'button';
@@ -6683,9 +6732,14 @@ function renderMiscWorkbench() {
     check.className = `v2-task-check${isDone ? ' is-done' : ''}`;
     check.textContent = isDone ? '✓' : '';
     check.setAttribute('aria-label', isDone ? `復原「${task.name}」` : `完成「${task.name}」`);
-    check.addEventListener('click', async () => {
-      if (isDone) await undoTaskCompletion(task);
-      else await saveTaskStatus(task, 'done', taskDates.length ? 'today' : 'inbox');
+    check.addEventListener('click', (event) => {
+      event.stopPropagation();
+      void handleOptimisticTaskToggle(task, {
+        checkBtn: check,
+        cardEl: card,
+        titleEl: title,
+        source: taskDates.length ? 'today' : 'inbox',
+      });
     });
 
     const swipeTrack = document.createElement('div');
