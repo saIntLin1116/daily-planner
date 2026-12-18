@@ -3876,16 +3876,33 @@ body.ui-v2 .convert-task-heading {
 body.ui-v2 .convert-task-check {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 9px;
   color: var(--v2-text-body);
   font-size: 12px;
   line-height: 1.45;
   cursor: pointer;
 }
 
-body.ui-v2 .convert-task-check input {
-  margin-top: 2px;
-  flex: 0 0 auto;
+body.ui-v2 .convert-task-check input[type="checkbox"] {
+  width: 16px !important;
+  height: 16px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: 2px 0 0 !important;
+  flex: 0 0 16px;
+  accent-color: #76bcb5;
+  border-radius: 4px;
+  box-shadow: none !important;
+}
+
+body.ui-v2 .convert-task-check span {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: normal;
+}
+
+body.ui-v2 .edit-dialog {
+  padding-bottom: 24px;
 }
 
 body.ui-v2 .convert-prep-name-field {
