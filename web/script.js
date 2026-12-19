@@ -809,10 +809,19 @@ async function syncPlannerGroupStatuses() {
     if (!group.linkedTaskId) return [];
     const linkedTask = tasks.find((task) => task.id === group.linkedTaskId);
     if (!linkedTask) return [];
+    const ops = [];
     const status = linkedTask.status || 'pending';
-    return group.status === status ? [] : [updateDoc(doc(db, 'users', uid, 'plannerGroups', group.id), {
-      status, updatedAt: serverTimestamp(),
-    }).catch((error) => console.error('同步分類項目狀態失敗：', error.code || error.message))];
+    if (group.status !== status) {
+      ops.push(updateDoc(doc(db, 'users', uid, 'plannerGroups', group.id), {
+        status, updatedAt: serverTimestamp(),
+      }).catch((error) => console.error('同步分類項目狀態失敗：', error.code || error.message)));
+    }
+    if (group.categoryId === 'cat-exams' && (!linkedTask.externalListName || linkedTask.externalListName === 'Reminders')) {
+      ops.push(updateDoc(doc(db, 'users', uid, 'tasks', linkedTask.id), {
+        externalListName: '學校行程', updatedAt: serverTimestamp(),
+      }).catch((error) => console.error('同步考試清單來源失敗：', error.code || error.message)));
+    }
+    return ops;
   });
   await Promise.all(updates);
 }
@@ -2846,6 +2855,8 @@ function startUserData(user) {
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name, 'zh-TW'));
     renderPlannerCategories();
     renderMiscWorkbench();
+    renderTodayTimeline();
+    renderWeekStrip();
     void seedPlannerCategoryIfNeeded();
   }, showDataError);
 
@@ -2855,6 +2866,8 @@ function startUserData(user) {
     void syncPlannerGroupStatuses();
     renderPlannerCategories();
     renderMiscWorkbench();
+    renderTodayTimeline();
+    renderWeekStrip();
   }, showDataError);
 
   stopXpListener = onSnapshot(xpStatsDocument(user.uid), (snapshot) => {
@@ -5265,12 +5278,25 @@ function buildV2TaskCard(task, {
       parentPill.textContent = labelText;
       parentPill.title = rawParentName ? `母項目：${rawParentName}` : labelText;
       pillsWrap.append(parentPill);
-    } else if (task.externalListName || 'Daily') {
-      const srcPill = document.createElement('span');
-      const sourceName = task.externalListName || 'Daily';
-      srcPill.className = `v2-source-pill ${sourceBadgeClass(sourceName)}`;
-      srcPill.textContent = sourceName;
-      pillsWrap.append(srcPill);
+    } else {
+      const linkedGroup = plannerGroupsForTask(task.id)[0];
+      const linkedCat = linkedGroup
+        ? plannerCategories.find((c) => c.id === linkedGroup.categoryId)
+        : null;
+      if (linkedCat?.name) {
+        const catPill = document.createElement('span');
+        catPill.className = 'v2-parent-pill';
+        catPill.style.setProperty('--pill-color', cardAccent);
+        catPill.textContent = linkedCat.name;
+        catPill.title = `待辦分類：${linkedCat.name}`;
+        pillsWrap.append(catPill);
+      } else if (task.externalListName || 'Daily') {
+        const srcPill = document.createElement('span');
+        const sourceName = task.externalListName || 'Daily';
+        srcPill.className = `v2-source-pill ${sourceBadgeClass(sourceName)}`;
+        srcPill.textContent = sourceName;
+        pillsWrap.append(srcPill);
+      }
     }
   }
   if (task.dueDate) {
@@ -5283,7 +5309,7 @@ function buildV2TaskCard(task, {
       pillsWrap.append(duePill);
     }
   }
-  if (task.reminderTime) {
+  if (task.reminderTime && task.reminderTime !== '00:00') {
     const timePill = document.createElement('span');
     timePill.className = 'v2-time-pill';
     timePill.textContent = task.reminderTime;
