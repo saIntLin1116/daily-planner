@@ -41,6 +41,27 @@ import {
   getFunctions,
   httpsCallable,
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js';
+import {
+  addDaysToDateKey,
+  buildPlannedDatesPatch,
+  computeBucketFromTime,
+  currentPeriodBucketId,
+  daysBetweenDateKeys,
+  formatDueCountdown,
+  getDueAlertBadgeLabel,
+  getDueAlertTasks,
+  getTaskPlannedDates,
+  isTaskPlannedOnDate,
+  makeDateKey,
+  parseDateKey,
+  pickPrimaryPlannedDate,
+  resolveDayMode,
+  resolveEventBucket,
+  resolveTaskBucket,
+  taipeiDateKey,
+  taipeiMinutesFromDate,
+  timeStringToMinutes,
+} from './shared/plannerLogic.js';
 
 // Firebase 網頁設定是公開識別資訊；資料安全由登入狀態與 Firestore 規則負責。
 const firebaseConfig = {
@@ -470,14 +491,6 @@ let geminiChatRequestId = 0;
 let geminiChatOwnerUid = null;
 let xpStats = { totalXp: 0, completedCount: 0 };
 
-function taipeiDateKey(date = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(date);
-  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
-  return `${values.year}-${values.month}-${values.day}`;
-}
-
 function showToday() {
   const now = new Date();
   const dateKey = taipeiDateKey();
@@ -492,24 +505,6 @@ function showToday() {
   }).format(now);
 }
 
-function parseDateKey(dateKey) {
-  const [year, month, day] = dateKey.split('-').map(Number);
-  return new Date(Date.UTC(year, month - 1, day, 12));
-}
-
-function makeDateKey(year, monthIndex, day) {
-  const yearText = String(year).padStart(4, '0');
-  const monthText = String(monthIndex + 1).padStart(2, '0');
-  const dayText = String(day).padStart(2, '0');
-  return `${yearText}-${monthText}-${dayText}`;
-}
-
-function addDaysToDateKey(dateKey, days) {
-  const date = parseDateKey(dateKey);
-  date.setUTCDate(date.getUTCDate() + days);
-  return makeDateKey(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-}
-
 function plannerDateLabel(dateKey) {
   if (dateKey === taipeiDateKey()) return '今天';
   if (dateKey === addDaysToDateKey(taipeiDateKey(), -1)) return '昨天';
@@ -518,10 +513,7 @@ function plannerDateLabel(dateKey) {
 }
 
 function plannerDayMode(dateKey = selectedPlannerDateKey) {
-  const todayKey = taipeiDateKey();
-  if (dateKey < todayKey) return 'history';
-  if (dateKey > todayKey) return 'future';
-  return 'today';
+  return resolveDayMode(dateKey);
 }
 
 function formatMinoStyleDateHeading(dateKey) {
@@ -1244,41 +1236,6 @@ function setSignedOutView(message = '請使用 Google 登入以查看個人資�
   renderSchedules();
 }
 
-function getTaskPlannedDates(task) {
-  const dates = new Set();
-  if (Array.isArray(task?.plannedDates)) {
-    task.plannedDates.forEach((d) => {
-      if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) dates.add(d);
-    });
-  }
-  if (typeof task?.plannedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(task.plannedDate)) {
-    dates.add(task.plannedDate);
-  }
-  return [...dates].sort();
-}
-
-function isTaskPlannedOnDate(task, dateKey) {
-  if (!dateKey) return false;
-  return getTaskPlannedDates(task).includes(dateKey);
-}
-
-function pickPrimaryPlannedDate(dates, todayKey = taipeiDateKey()) {
-  if (!dates.length) return null;
-  if (dates.includes(todayKey)) return todayKey;
-  const upcoming = dates.find((d) => d >= todayKey);
-  return upcoming || dates[0];
-}
-
-function buildPlannedDatesPatch(nextDates, todayKey = taipeiDateKey()) {
-  const clean = [...new Set(
-    (nextDates || []).filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)),
-  )].sort();
-  return {
-    plannedDates: clean,
-    plannedDate: pickPrimaryPlannedDate(clean, todayKey),
-  };
-}
-
 function getTasksForDate(dateKey, includeDone = false) {
   return tasks
     .filter((task) => isTaskPlannedOnDate(task, dateKey) && (includeDone || task.status !== 'done'))
@@ -1898,11 +1855,7 @@ function createTimelineGapRow(minutes, plannedMinutes, unestimatedCount) {
 }
 
 function currentTaipeiMinutes() {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(new Date());
-  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
-  return Number(values.hour) * 60 + Number(values.minute);
+  return taipeiMinutesFromDate();
 }
 
 function currentTaipeiTimeLabel() {
@@ -4197,63 +4150,9 @@ const V2_PERSONAL_LIST_NAMES = new Set(['Daily', '學校行程', '工作', 'Remi
 let weekStripOffsetDays = 0;
 let activeInboxSourceFilter = 'all';
 
-function timeStringToMinutes(timeStr) {
-  if (typeof timeStr !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(timeStr)) return null;
-  return Number(timeStr.slice(0, 2)) * 60 + Number(timeStr.slice(3, 5));
-}
-
-function computeBucketFromTime(timeStr) {
-  const mins = timeStringToMinutes(timeStr);
-  if (mins === null) return 'unassigned';
-  const hh = Math.floor(mins / 60);
-  if (hh >= 5 && hh <= 11) return 'morning';
-  if (hh >= 12 && hh <= 17) return 'afternoon';
-  return 'evening';
-}
-
-function currentPeriodBucketId() {
-  const hh = Math.floor(currentTaipeiMinutes() / 60);
-  if (hh >= 5 && hh <= 11) return 'morning';
-  if (hh >= 12 && hh <= 17) return 'afternoon';
-  return 'evening';
-}
-
-function resolveTaskBucket(task) {
-  if (!task) return 'unassigned';
-  if (['unassigned', 'morning', 'afternoon', 'evening'].includes(task.timeBucket)) {
-    return task.timeBucket;
-  }
-  if (task.reminderTime) return computeBucketFromTime(task.reminderTime);
-  return 'unassigned';
-}
-
-function resolveEventBucket(item) {
-  if (!item || item.allDay) return 'morning';
-  const bucket = computeBucketFromTime(item.startTime || item.time || '');
-  return bucket === 'unassigned' ? 'morning' : bucket;
-}
-
 function hasPersonalReminderSources() {
   return tasks.some((t) => t.externalSource === 'apple-reminders'
     || (t.externalListName && V2_PERSONAL_LIST_NAMES.has(t.externalListName)));
-}
-
-function daysBetweenDateKeys(fromKey, toKey) {
-  if (!fromKey || !toKey) return null;
-  const a = parseDateKey(fromKey).getTime();
-  const b = parseDateKey(toKey).getTime();
-  return Math.round((b - a) / 86_400_000);
-}
-
-function formatDueCountdown(dueDateKey) {
-  const todayKey = taipeiDateKey();
-  const diff = daysBetweenDateKeys(todayKey, dueDateKey);
-  if (diff === null) return null;
-  const shortDate = dueDateKey.slice(5).replace('-', '/');
-  if (diff < 0) return { text: `已逾期 ${Math.abs(diff)} 天 · ${shortDate}`, urgent: true, diff };
-  if (diff === 0) return { text: `今天截止 · ${shortDate}`, urgent: true, diff };
-  if (diff === 1) return { text: `剩 1 天 · ${shortDate} 截止`, urgent: true, diff };
-  return { text: `剩 ${diff} 天 · ${shortDate} 截止`, urgent: diff <= 3, diff };
 }
 
 function sourceBadgeClass(listName) {
@@ -4561,14 +4460,7 @@ function renderDueAlertStrip() {
   const todayKey = taipeiDateKey();
   const showPersonalSources = hasPersonalReminderSources();
 
-  const alertTasks = tasks
-    .filter((t) => {
-      if (t.status === 'done' || !t.dueDate) return false;
-      if (isTaskPlannedOnDate(t, todayKey)) return false;
-      const diff = daysBetweenDateKeys(todayKey, t.dueDate);
-      return diff !== null && diff <= 1;
-    })
-    .sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''));
+  const alertTasks = getDueAlertTasks(tasks, todayKey);
 
   strip.replaceChildren();
   strip.hidden = !currentUser || alertTasks.length === 0;
@@ -4576,7 +4468,7 @@ function renderDueAlertStrip() {
 
   alertTasks.slice(0, 4).forEach((task) => {
     const diff = daysBetweenDateKeys(todayKey, task.dueDate);
-    const badgeLabel = diff < 0 ? `已逾期 ${Math.abs(diff)} 天` : (diff === 0 ? '今天截止' : '明天截止');
+    const badgeLabel = getDueAlertBadgeLabel(diff);
     const shortDate = task.dueDate.slice(5).replace('-', '/');
 
     const row = document.createElement('div');
