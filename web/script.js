@@ -2698,21 +2698,32 @@ categoryManagerDialog.addEventListener('close', () => {
 });
 eventRepeatFrequency.addEventListener('change', updateRepeatFields);
 eventDateInput.addEventListener('change', updateRepeatFields);
-function syncEndTimePlaceholder(startInput, endInput) {
+function syncEndTimePlaceholder(startInput, endInput, { autoFill = false } = {}) {
   if (!startInput || !endInput) return;
-  const autoEnd = defaultEventEndTime(startInput.value.trim());
+  const startVal = startInput.value.trim();
+  const autoEnd = defaultEventEndTime(startVal);
   endInput.placeholder = autoEnd ? `${autoEnd}（預設 +1 小時）` : '留空預設 +1 小時';
+  if (autoFill && autoEnd && (endInput.dataset.autoEnd !== '0' || !endInput.value.trim())) {
+    endInput.value = autoEnd;
+    endInput.dataset.autoEnd = '1';
+  }
 }
 for (const timeInput of [eventStartInput, eventEndInput, eventEditStart, eventEditEnd]) {
   timeInput.addEventListener('input', () => {
     normalizeTimeInput(timeInput);
-    if (timeInput === eventStartInput) syncEndTimePlaceholder(eventStartInput, eventEndInput);
-    if (timeInput === eventEditStart) syncEndTimePlaceholder(eventEditStart, eventEditEnd);
+    if (timeInput === eventEndInput || timeInput === eventEditEnd) {
+      timeInput.dataset.autoEnd = timeInput.value.trim() ? '0' : '1';
+    }
+    if (timeInput === eventStartInput) syncEndTimePlaceholder(eventStartInput, eventEndInput, { autoFill: true });
+    if (timeInput === eventEditStart) syncEndTimePlaceholder(eventEditStart, eventEditEnd, { autoFill: true });
   });
   timeInput.addEventListener('blur', () => {
     normalizeTimeInput(timeInput, true);
-    if (timeInput === eventStartInput) syncEndTimePlaceholder(eventStartInput, eventEndInput);
-    if (timeInput === eventEditStart) syncEndTimePlaceholder(eventEditStart, eventEditEnd);
+    if (timeInput === eventEndInput || timeInput === eventEditEnd) {
+      timeInput.dataset.autoEnd = timeInput.value.trim() ? '0' : '1';
+    }
+    if (timeInput === eventStartInput) syncEndTimePlaceholder(eventStartInput, eventEndInput, { autoFill: true });
+    if (timeInput === eventEditStart) syncEndTimePlaceholder(eventEditStart, eventEditEnd, { autoFill: true });
   });
 }
 eventEditAllDay.addEventListener('change', () => updateEventTimeFields(eventEditAllDay, eventEditTimeFields, eventEditStart, eventEditEnd));
@@ -2789,14 +2800,14 @@ timePickerConfirm.addEventListener('click', () => {
   const startVal = `${timePickerHour.value}:${timePickerMinute.value}`;
   if (timePickerPair) {
     timePickerPair.start.value = startVal;
-    timePickerPair.start.dispatchEvent(new Event('input', { bubbles: true }));
     if (timePickerAutoEnd?.checked) {
-      timePickerPair.end.value = '';
+      timePickerPair.end.dataset.autoEnd = '1';
+      timePickerPair.end.value = defaultEventEndTime(startVal) || '';
     } else {
+      timePickerPair.end.dataset.autoEnd = '0';
       timePickerPair.end.value = `${timePickerEndHour.value}:${timePickerEndMinute.value}`;
     }
-    timePickerPair.end.dispatchEvent(new Event('input', { bubbles: true }));
-    syncEndTimePlaceholder(timePickerPair.start, timePickerPair.end);
+    syncEndTimePlaceholder(timePickerPair.start, timePickerPair.end, { autoFill: timePickerAutoEnd?.checked });
   } else {
     timePickerTarget.value = startVal;
     timePickerTarget.dispatchEvent(new Event('input', { bubbles: true }));
@@ -7649,12 +7660,14 @@ function openAddEventModal(defaultDateKey, prefill = null) {
     if (prefill.startTime) {
       eventAllDayInput.checked = false;
       eventStartInput.value = prefill.startTime;
-      eventEndInput.value = '';
-      syncEndTimePlaceholder(eventStartInput, eventEndInput);
+      eventEndInput.dataset.autoEnd = '1';
+      eventEndInput.value = defaultEventEndTime(prefill.startTime) || '';
+      syncEndTimePlaceholder(eventStartInput, eventEndInput, { autoFill: true });
     } else {
       eventAllDayInput.checked = true;
       eventStartInput.value = '';
       eventEndInput.value = '';
+      eventEndInput.dataset.autoEnd = '1';
       syncEndTimePlaceholder(eventStartInput, eventEndInput);
     }
     updateEventTimeFields(eventAllDayInput, eventTimeFields, eventStartInput, eventEndInput);
