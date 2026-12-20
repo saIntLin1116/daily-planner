@@ -4350,6 +4350,46 @@ body.ui-v2 .wb-category-body[hidden] {
   display: none;
 }
 
+/* --- Start & End Time Picker Modal --- */
+body.ui-v2 .time-picker-group {
+  margin-bottom: 12px;
+}
+
+body.ui-v2 .time-picker-label {
+  margin: 0 0 6px;
+  color: var(--v2-text-body);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+body.ui-v2 .time-picker-end-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+body.ui-v2 .time-picker-end-head .time-picker-label {
+  margin: 0;
+}
+
+body.ui-v2 .time-picker-auto-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--v2-text-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+body.ui-v2 .time-picker-auto-end input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: #76bcb5;
+}
+
 body.ui-v2 .wb-filter-pill.is-drop-target {
   border-color: #76bcb5 !important;
   background: rgba(118, 188, 181, 0.24) !important;

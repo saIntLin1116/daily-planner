@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap">
-  <link rel="stylesheet" href="style.css?v=planner-ui-v2-20261219-1">
-  <script type="module" src="script.js?v=planner-ui-v2-20261219-1"></script>
+  <link rel="stylesheet" href="style.css?v=planner-ui-v2-20261220-1">
+  <script type="module" src="script.js?v=planner-ui-v2-20261220-1"></script>
 </head>
 <body class="ui-v2">
   <main class="page-shell">
@@ -710,10 +710,27 @@
     <dialog class="time-picker-dialog" id="time-picker-dialog" aria-labelledby="time-picker-title">
       <form method="dialog" class="time-picker-form">
         <h2 id="time-picker-title">選擇時間</h2>
-        <div class="time-wheel-row">
-          <label>小時<select id="time-picker-hour" aria-label="小時"></select></label>
-          <span aria-hidden="true">:</span>
-          <label>分鐘<select id="time-picker-minute" aria-label="分鐘"></select></label>
+        <div class="time-picker-group">
+          <p class="time-picker-label">開始時間</p>
+          <div class="time-wheel-row">
+            <label>小時<select id="time-picker-hour" aria-label="開始小時"></select></label>
+            <span aria-hidden="true">:</span>
+            <label>分鐘<select id="time-picker-minute" aria-label="開始分鐘"></select></label>
+          </div>
+        </div>
+        <div class="time-picker-group" id="time-picker-end-group">
+          <div class="time-picker-end-head">
+            <p class="time-picker-label">結束時間</p>
+            <label class="time-picker-auto-end">
+              <input type="checkbox" id="time-picker-auto-end" checked>
+              <span>不設定（預設 +1 小時）</span>
+            </label>
+          </div>
+          <div class="time-wheel-row" id="time-picker-end-row" hidden>
+            <label>小時<select id="time-picker-end-hour" aria-label="結束小時"></select></label>
+            <span aria-hidden="true">:</span>
+            <label>分鐘<select id="time-picker-end-minute" aria-label="結束分鐘"></select></label>
+          </div>
         </div>
         <div class="dialog-actions"><button class="small-button" value="cancel">取消</button><button class="small-button is-primary" id="time-picker-confirm" type="button">套用</button></div>
       </form>

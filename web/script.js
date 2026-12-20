@@ -2698,13 +2698,27 @@ categoryManagerDialog.addEventListener('close', () => {
 });
 eventRepeatFrequency.addEventListener('change', updateRepeatFields);
 eventDateInput.addEventListener('change', updateRepeatFields);
+function syncEndTimePlaceholder(startInput, endInput) {
+  if (!startInput || !endInput) return;
+  const autoEnd = defaultEventEndTime(startInput.value.trim());
+  endInput.placeholder = autoEnd ? `${autoEnd}（預設 +1 小時）` : '留空預設 +1 小時';
+}
 for (const timeInput of [eventStartInput, eventEndInput, eventEditStart, eventEditEnd]) {
-  timeInput.addEventListener('input', () => normalizeTimeInput(timeInput));
-  timeInput.addEventListener('blur', () => normalizeTimeInput(timeInput, true));
+  timeInput.addEventListener('input', () => {
+    normalizeTimeInput(timeInput);
+    if (timeInput === eventStartInput) syncEndTimePlaceholder(eventStartInput, eventEndInput);
+    if (timeInput === eventEditStart) syncEndTimePlaceholder(eventEditStart, eventEditEnd);
+  });
+  timeInput.addEventListener('blur', () => {
+    normalizeTimeInput(timeInput, true);
+    if (timeInput === eventStartInput) syncEndTimePlaceholder(eventStartInput, eventEndInput);
+    if (timeInput === eventEditStart) syncEndTimePlaceholder(eventEditStart, eventEditEnd);
+  });
 }
 eventEditAllDay.addEventListener('change', () => updateEventTimeFields(eventEditAllDay, eventEditTimeFields, eventEditStart, eventEditEnd));
 
 function fillSelectOptions(select, count) {
+  if (!select) return;
   select.replaceChildren(...Array.from({ length: count }, (_, value) => {
     const option = document.createElement('option');
     option.value = String(value).padStart(2, '0');
@@ -2713,25 +2727,84 @@ function fillSelectOptions(select, count) {
   }));
 }
 
+const timePickerEndGroup = document.querySelector('#time-picker-end-group');
+const timePickerAutoEnd = document.querySelector('#time-picker-auto-end');
+const timePickerEndRow = document.querySelector('#time-picker-end-row');
+const timePickerEndHour = document.querySelector('#time-picker-end-hour');
+const timePickerEndMinute = document.querySelector('#time-picker-end-minute');
+let timePickerPair = null;
+
 fillSelectOptions(timePickerHour, 24);
 fillSelectOptions(timePickerMinute, 60);
+fillSelectOptions(timePickerEndHour, 24);
+fillSelectOptions(timePickerEndMinute, 60);
+
+timePickerAutoEnd?.addEventListener('change', () => {
+  if (timePickerEndRow) timePickerEndRow.hidden = timePickerAutoEnd.checked;
+  if (!timePickerAutoEnd.checked) {
+    const fallbackEnd = defaultEventEndTime(`${timePickerHour.value}:${timePickerMinute.value}`) || '10:00';
+    const [eh, em] = fallbackEnd.split(':');
+    if (timePickerEndHour) timePickerEndHour.value = eh;
+    if (timePickerEndMinute) timePickerEndMinute.value = em;
+  }
+});
+
 document.querySelectorAll('.time-picker-trigger').forEach((button) => {
   button.addEventListener('click', () => {
-    timePickerTarget = document.getElementById(button.dataset.timeTarget);
+    const targetId = button.dataset.timeTarget;
+    timePickerTarget = document.getElementById(targetId);
     if (!timePickerTarget) return;
-    const match = timePickerTarget.value.match(/^([01]\d|2[0-3]):([0-5]\d)$/);
-    timePickerHour.value = match?.[1] || '09';
-    timePickerMinute.value = match?.[2] || '00';
+    if (targetId === 'event-start-time' || targetId === 'event-end-time') {
+      timePickerPair = { start: eventStartInput, end: eventEndInput };
+    } else if (targetId === 'edit-event-start-time' || targetId === 'edit-event-end-time') {
+      timePickerPair = { start: eventEditStart, end: eventEditEnd };
+    } else {
+      timePickerPair = null;
+    }
+
+    if (timePickerPair) {
+      const startMatch = timePickerPair.start.value.match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+      const endMatch = timePickerPair.end.value.match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+      timePickerHour.value = startMatch?.[1] || '09';
+      timePickerMinute.value = startMatch?.[2] || '00';
+      if (timePickerEndGroup) timePickerEndGroup.hidden = false;
+      const hasCustomEnd = Boolean(endMatch) || targetId.includes('end-time');
+      if (timePickerAutoEnd) timePickerAutoEnd.checked = !hasCustomEnd;
+      if (timePickerEndRow) timePickerEndRow.hidden = !hasCustomEnd;
+      const defaultEnd = defaultEventEndTime(`${timePickerHour.value}:${timePickerMinute.value}`) || '10:00';
+      const [dh, dm] = defaultEnd.split(':');
+      if (timePickerEndHour) timePickerEndHour.value = endMatch?.[1] || dh;
+      if (timePickerEndMinute) timePickerEndMinute.value = endMatch?.[2] || dm;
+    } else {
+      const match = timePickerTarget.value.match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+      timePickerHour.value = match?.[1] || '09';
+      timePickerMinute.value = match?.[2] || '00';
+      if (timePickerEndGroup) timePickerEndGroup.hidden = true;
+    }
     timePickerDialog.showModal();
   });
 });
 timePickerConfirm.addEventListener('click', () => {
   if (!timePickerTarget) return;
-  timePickerTarget.value = `${timePickerHour.value}:${timePickerMinute.value}`;
-  timePickerTarget.dispatchEvent(new Event('input', { bubbles: true }));
+  const startVal = `${timePickerHour.value}:${timePickerMinute.value}`;
+  if (timePickerPair) {
+    timePickerPair.start.value = startVal;
+    timePickerPair.start.dispatchEvent(new Event('input', { bubbles: true }));
+    if (timePickerAutoEnd?.checked) {
+      timePickerPair.end.value = '';
+    } else {
+      timePickerPair.end.value = `${timePickerEndHour.value}:${timePickerEndMinute.value}`;
+    }
+    timePickerPair.end.dispatchEvent(new Event('input', { bubbles: true }));
+    syncEndTimePlaceholder(timePickerPair.start, timePickerPair.end);
+  } else {
+    timePickerTarget.value = startVal;
+    timePickerTarget.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   timePickerDialog.close();
   timePickerTarget.focus();
   timePickerTarget = null;
+  timePickerPair = null;
 });
 
 function showDataError(error) {
@@ -3240,8 +3313,8 @@ function validTimeRange(allDay, start, end) {
 function defaultEventEndTime(startTime) {
   if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(startTime || '')) return '';
   const [hours, minutes] = startTime.split(':').map(Number);
-  const endMinutes = hours * 60 + minutes + 60;
-  if (endMinutes >= 24 * 60) return '';
+  const endMinutes = Math.min(hours * 60 + minutes + 60, 23 * 60 + 59);
+  if (endMinutes <= hours * 60 + minutes) return '';
   return `${String(Math.floor(endMinutes / 60)).padStart(2, '0')}:${String(endMinutes % 60).padStart(2, '0')}`;
 }
 
@@ -7559,17 +7632,30 @@ function openAddEventModal(defaultDateKey, prefill = null) {
     if (nameInput) nameInput.value = prefill.name || '';
     if (noteInput) noteInput.value = prefill.note || '';
     if (prefill.category && eventCategoryInput) {
+      const hasOption = [...eventCategoryInput.options].some((opt) => opt.value === prefill.category);
+      if (!hasOption) {
+        const opt = document.createElement('option');
+        opt.value = prefill.category;
+        opt.textContent = prefill.category;
+        eventCategoryInput.append(opt);
+      }
       eventCategoryInput.value = prefill.category;
-      syncCategoryColor(eventCategoryInput, eventCategoryColorInput);
+      if (prefill.categoryColor && eventCategoryColorInput) {
+        eventCategoryColorInput.value = prefill.categoryColor;
+      } else {
+        syncCategoryColor(eventCategoryInput, eventCategoryColorInput);
+      }
     }
     if (prefill.startTime) {
       eventAllDayInput.checked = false;
       eventStartInput.value = prefill.startTime;
-      eventEndInput.value = defaultEventEndTime(prefill.startTime) || '';
+      eventEndInput.value = '';
+      syncEndTimePlaceholder(eventStartInput, eventEndInput);
     } else {
       eventAllDayInput.checked = true;
       eventStartInput.value = '';
       eventEndInput.value = '';
+      syncEndTimePlaceholder(eventStartInput, eventEndInput);
     }
     updateEventTimeFields(eventAllDayInput, eventTimeFields, eventStartInput, eventEndInput);
   }
@@ -7590,13 +7676,19 @@ function openConvertTaskToEventFlow() {
   const draftList = document.querySelector('#edit-task-list')?.value || task.externalListName || '';
 
   const targetDate = draftDue || draftPlanned || selectedPlannerDateKey || taipeiDateKey();
-  const availableCategories = activeEventCategoryNames();
-  let suggestedCategory = '';
-  if (draftList === '學校行程') {
-    suggestedCategory = availableCategories.find((c) => /學|課|考|school/i.test(c)) || '';
-  } else if (draftList === '工作') {
-    suggestedCategory = availableCategories.find((c) => /工作|練|音樂|work/i.test(c)) || '';
-  }
+  const linkedGroup = plannerGroupsForTask(task.id)[0];
+  const linkedCat = linkedGroup
+    ? plannerCategories.find((c) => c.id === linkedGroup.categoryId)
+    : null;
+  const parentCat = task.parentCategoryId
+    ? plannerCategories.find((c) => c.id === task.parentCategoryId)
+    : null;
+  const suggestedCategory = linkedCat?.name || parentCat?.name || draftList || '';
+  const suggestedColor = taskUnifiedColor(task);
+  const cleanDraftTime = draftTime && draftTime !== '00:00' ? draftTime : '';
+  const nameTimeMatch = !cleanDraftTime ? (draftName || '').match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/) : null;
+  const resolvedStartTime = cleanDraftTime
+    || (nameTimeMatch ? `${nameTimeMatch[1].padStart(2, '0')}:${nameTimeMatch[2]}` : '');
 
   pendingConvertTaskContext = { taskId: task.id, originalName: draftName || task.name };
   if (convertTaskHeadingEl) convertTaskHeadingEl.textContent = `從待辦轉成固定行程：「${draftName || task.name}」`;
@@ -7612,9 +7704,10 @@ function openConvertTaskToEventFlow() {
   openAddEventModal(targetDate, {
     name: draftName || task.name,
     date: targetDate,
-    startTime: /^\d{2}:\d{2}$/.test(draftTime) ? draftTime : '',
+    startTime: /^\d{2}:\d{2}$/.test(resolvedStartTime) ? resolvedStartTime : '',
     note: draftNote,
     category: suggestedCategory,
+    categoryColor: suggestedColor,
   });
 }
 
