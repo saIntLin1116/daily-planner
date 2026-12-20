@@ -1986,10 +1986,8 @@ function buildDueDateVirtualEventsForDay(dateKey, baseEvents = [], baseTasks = [
   );
   const dueTasksForDay = tasks.filter((t) => {
     if (t.status === 'done' || t.isSubtask) return false;
-    if (t.dueDate === dateKey) return true;
-    const linkedGroup = plannerGroupsForTask(t.id)[0];
-    if (linkedGroup?.dueDate === dateKey) return true;
-    return false;
+    const effectiveDueDate = t.dueDate || plannerGroupsForTask(t.id)[0]?.dueDate || '';
+    return effectiveDueDate === dateKey;
   });
 
   const dueTaskIds = new Set(dueTasksForDay.map((t) => t.id));
@@ -3889,6 +3887,7 @@ editForm.addEventListener('submit', async (event) => {
     if (!bucketManuallyChanged && nextReminderTime && nextReminderTime !== (editingTask?.reminderTime || null)) {
       nextBucket = computeBucketFromTime(nextReminderTime);
     }
+    const nextDueDate = editDueDate.value || null;
     await updateDoc(doc(db, 'users', currentUser.uid, 'tasks', editingTaskId), {
       name,
       importance: importanceLabels[editImportance.value] ? editImportance.value : 'none',
@@ -3897,12 +3896,23 @@ editForm.addEventListener('submit', async (event) => {
       ...plannedPatch,
       timeBucket: nextBucket,
       timeBucketLockedByWeb: bucketManuallyChanged ? true : Boolean(editingTask?.timeBucketLockedByWeb),
-      dueDate: editDueDate.value || null,
+      dueDate: nextDueDate,
       estimatedMinutes: estimate,
       difficulty: editDifficulty.value || null,
       note: editNote.value.trim(),
       updatedAt: serverTimestamp(),
     });
+    const linkedGroups = plannerGroupsForTask(editingTaskId);
+    if (linkedGroups.length) {
+      await Promise.all(linkedGroups.map((group) => updateDoc(
+        doc(db, 'users', currentUser.uid, 'plannerGroups', group.id),
+        {
+          title: name,
+          dueDate: nextDueDate || '',
+          updatedAt: serverTimestamp(),
+        },
+      )));
+    }
     closeTaskEditor();
   } catch (error) {
     console.error('任務編輯失敗：', error.code || error.message);
