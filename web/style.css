@@ -2631,7 +2631,17 @@ body.ui-v2 .wb-col-misc {
   padding: 12px;
   border-radius: 13px;
 }
-body.ui-v2 .wb-col-timeline { min-width: 0; }
+body.ui-v2 .wb-col-timeline {
+  min-width: 0;
+  align-self: stretch;
+  min-height: 100%;
+  border-radius: 14px;
+  transition: box-shadow .16s ease, background-color .16s ease;
+}
+body.ui-v2 .wb-col-timeline.is-drop-target {
+  background: rgba(118, 188, 181, .06);
+  box-shadow: inset 0 0 0 2px rgba(118, 188, 181, .55);
+}
 body.ui-v2 .wb-panel-head {
   display: flex;
   align-items: center;
@@ -2998,7 +3008,17 @@ body.ui-v2 .wb-left-stack-toggle { align-self: flex-start; min-height: 27px; pad
 body.ui-v2 .wb-col-cats,
 body.ui-v2 .wb-col-misc { min-width: 0; max-width: 100%; box-sizing: border-box; padding: 12px; border-radius: 13px; }
 body.ui-v2 .wb-col-misc { overflow: hidden; }
-body.ui-v2 .wb-col-timeline { min-width: 0; }
+body.ui-v2 .wb-col-timeline {
+  min-width: 0;
+  align-self: stretch;
+  min-height: 100%;
+  border-radius: 14px;
+  transition: box-shadow .16s ease, background-color .16s ease;
+}
+body.ui-v2 .wb-col-timeline.is-drop-target {
+  background: rgba(118, 188, 181, .06);
+  box-shadow: inset 0 0 0 2px rgba(118, 188, 181, .55);
+}
 body.ui-v2 .wb-grid:has(.wb-left-stack.is-collapsed) { grid-template-columns: 44px minmax(0, 1fr); }
 body.ui-v2 .wb-grid:has(.wb-col-cats.is-collapsed) { grid-template-columns: minmax(320px, 340px) minmax(0, 1fr); }
 body.ui-v2 .wb-grid:has(.wb-left-stack.is-collapsed):has(.wb-col-cats.is-collapsed) { grid-template-columns: 44px minmax(0, 1fr); }
@@ -3151,20 +3171,24 @@ body.ui-v2 .wb-misc-item .v2-task-check {
   height: 18px;
   border-radius: 5px;
 }
-body.ui-v2 .wb-misc-completed {
+body.ui-v2 .wb-misc-completed,
+body.ui-v2 .wb-cat-completed {
   margin-top: 8px;
   border: 1px solid rgba(255, 255, 255, .1);
   border-radius: 10px;
   background: rgba(15, 21, 31, .5);
 }
-body.ui-v2 .wb-misc-completed > summary {
+body.ui-v2 .wb-misc-completed > summary,
+body.ui-v2 .wb-cat-completed > summary {
   padding: 8px 10px;
   color: var(--v2-text-muted);
   font-size: 10px;
   cursor: pointer;
 }
-body.ui-v2 .wb-misc-completed[open] > summary { border-bottom: 1px solid rgba(255, 255, 255, .08); }
-body.ui-v2 .wb-misc-completed-list { display: grid; gap: 6px; padding: 7px; }
+body.ui-v2 .wb-misc-completed[open] > summary,
+body.ui-v2 .wb-cat-completed[open] > summary { border-bottom: 1px solid rgba(255, 255, 255, .08); }
+body.ui-v2 .wb-misc-completed-list,
+body.ui-v2 .wb-cat-completed-list { display: grid; gap: 6px; padding: 7px; }
 
 /* Completed text stays quiet and never inherits legacy pale status fills. */
 body.ui-v2 .v2-task-title.is-done,
@@ -3487,6 +3511,7 @@ body.ui-v2 .bucket-items,
 body.ui-v2 .v2-timeline-slot,
 body.ui-v2 .wb-misc-list,
 body.ui-v2 .wb-misc-completed-list,
+body.ui-v2 .wb-cat-completed-list,
 body.ui-v2 .wb-subtasks {
   min-width: 0;
   max-width: 100%;
@@ -3548,6 +3573,35 @@ body.ui-v2 .v2-task-drawer-pane .v2-card-actions {
   align-items: center;
   gap: 4px;
   flex: 0 0 auto;
+}
+
+body.ui-v2 .wb-misc-add-today-btn {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(118, 188, 181, .38);
+  background: rgba(118, 188, 181, .12);
+  color: #bfeae5;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .14s ease, border-color .14s ease, color .14s ease;
+}
+body.ui-v2 .wb-misc-add-today-btn:hover:not(:disabled) {
+  background: rgba(118, 188, 181, .26);
+  border-color: rgba(118, 188, 181, .75);
+  color: #ecfdfb;
+}
+body.ui-v2 .wb-misc-add-today-btn.is-planned-today,
+body.ui-v2 .wb-misc-add-today-btn:disabled {
+  border-color: rgba(255, 255, 255, .1);
+  background: rgba(255, 255, 255, .04);
+  color: var(--v2-text-muted);
+  cursor: default;
+  opacity: .72;
 }
 
 body.ui-v2 .v2-swipe-cue,

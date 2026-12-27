@@ -330,6 +330,7 @@ let showTasksInWeekCalendar = (() => {
 })();
 let highlightedMiscTaskId = null;
 const expandedPlannerGroupIds = new Set();
+const expandedCompletedCategoryIds = new Set();
 const COLLAPSED_PLANNER_CATS_KEY = 'dailyPlannerCollapsedCategories';
 const collapsedPlannerCategoryIds = new Set((() => {
   try {
@@ -4829,7 +4830,7 @@ function resetV2DragState() {
   document.querySelector('#v2-drag-parking')?.replaceChildren();
   lastV2DragEndMs = Date.now();
   setV2DragBanner(false);
-  document.querySelectorAll('.timeline-bucket.is-drop-target, .week-day-cell.is-drop-target, .calendar-day.is-drop-target, .source-filter-pill.is-drop-target').forEach((el) => {
+  document.querySelectorAll('.timeline-bucket.is-drop-target, .week-day-cell.is-drop-target, .calendar-day.is-drop-target, .source-filter-pill.is-drop-target, .wb-col-timeline.is-drop-target').forEach((el) => {
     el.classList.remove('is-drop-target');
   });
   if (deferredDragRenderNeeded) {
@@ -6088,6 +6089,7 @@ function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsL
         const taskId = draggedTaskIdV2 || e.dataTransfer?.getData('text/plain');
         if (!taskId) return;
         e.preventDefault();
+        e.stopPropagation();
         section.classList.remove('is-drop-target');
         const allSlots = [...section.querySelectorAll('.v2-timeline-slot')];
         const targetSlotEl = allSlots[allSlots.length - 1] || null;
@@ -6163,6 +6165,7 @@ function renderBucketedDayTimeline(container, dateKey, { tasksList = [], eventsL
       });
       section.addEventListener('drop', (e) => {
         e.preventDefault();
+        e.stopPropagation();
         section.classList.remove('is-drop-target');
         const taskId = draggedTaskIdV2 || e.dataTransfer?.getData('text/plain');
         if (taskId) void dropTaskIntoBucket(taskId, meta.id, dateKey);
@@ -6454,8 +6457,17 @@ function renderPlannerCategories() {
     headRight.className = 'wb-category-head-right';
     const count = document.createElement('span');
     const groups = plannerGroups.filter((group) => group.categoryId === category.id);
+    const isGroupDone = (group) => {
+      const linked = tasks.find((task) => task.id === group.linkedTaskId);
+      return linked ? linked.status === 'done' : group.status === 'done';
+    };
+    const activeGroups = groups.filter((group) => !isGroupDone(group));
+    const completedGroups = groups.filter((group) => isGroupDone(group));
     count.className = 'wb-category-count';
-    count.textContent = String(groups.length);
+    count.textContent = String(activeGroups.length);
+    if (completedGroups.length > 0) {
+      count.title = `進行中 ${activeGroups.length} / 已完成 ${completedGroups.length}`;
+    }
     const addGroupBtn = document.createElement('button');
     addGroupBtn.type = 'button';
     addGroupBtn.className = 'wb-category-add-btn';
@@ -6519,7 +6531,7 @@ function renderPlannerCategories() {
     });
     catBody.append(createGroupForm);
 
-    groups.forEach((group) => {
+    const buildGroupBox = (group) => {
       const row = document.createElement('article');
       const catColor = category.color || group.color || '#f59e0b';
       const linkedTask = tasks.find((task) => task.id === group.linkedTaskId);
@@ -6706,8 +6718,31 @@ function renderPlannerCategories() {
       groupBox.className = 'wb-group-card';
       groupBox.style.setProperty('--cat-color', catColor);
       groupBox.append(row, children);
-      catBody.append(groupBox);
+      return groupBox;
+    };
+
+    activeGroups.forEach((group) => {
+      catBody.append(buildGroupBox(group));
     });
+
+    if (completedGroups.length > 0) {
+      const completedDetails = document.createElement('details');
+      completedDetails.className = 'wb-cat-completed';
+      completedDetails.open = expandedCompletedCategoryIds.has(category.id);
+      completedDetails.addEventListener('toggle', () => {
+        if (completedDetails.open) expandedCompletedCategoryIds.add(category.id);
+        else expandedCompletedCategoryIds.delete(category.id);
+      });
+      const summary = document.createElement('summary');
+      summary.textContent = `已完成 (${completedGroups.length})`;
+      const completedList = document.createElement('div');
+      completedList.className = 'wb-cat-completed-list';
+      completedGroups.forEach((group) => {
+        completedList.append(buildGroupBox(group));
+      });
+      completedDetails.append(summary, completedList);
+      catBody.append(completedDetails);
+    }
     list.append(section);
   });
   if (dropzone && !dropzone.dataset.bound) {
@@ -7040,7 +7075,28 @@ function renderMiscWorkbench() {
     });
     miscActions.append(editBtn);
 
-    drawer.append(badges, miscActions);
+    if (!isDone) {
+      const alreadyPlannedToday = isTaskPlannedOnDate(task, todayKey);
+      const addTodayBtn = document.createElement('button');
+      addTodayBtn.type = 'button';
+      addTodayBtn.className = `wb-misc-add-today-btn${alreadyPlannedToday ? ' is-planned-today' : ''}`;
+      addTodayBtn.textContent = alreadyPlannedToday ? '今日 ✓' : '＋今天';
+      addTodayBtn.disabled = alreadyPlannedToday;
+      addTodayBtn.title = alreadyPlannedToday ? '已在今天排程中' : '加入今天';
+      addTodayBtn.setAttribute('aria-label', alreadyPlannedToday ? `「${task.name}」已在今天` : `將「${task.name}」加入今天`);
+      addTodayBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (addTodayBtn.disabled) return;
+        addTodayBtn.disabled = true;
+        addTodayBtn.classList.add('is-planned-today');
+        addTodayBtn.textContent = '今日 ✓';
+        if (navigator.vibrate) navigator.vibrate(10);
+        void moveTaskToDate(task, taipeiDateKey());
+      });
+      drawer.append(badges, addTodayBtn, miscActions);
+    } else {
+      drawer.append(badges, miscActions);
+    }
     swipeTrack.append(titleWrap, drawer);
     attachSwipeDrawerBehavior(card, swipeTrack);
 
@@ -7082,6 +7138,41 @@ document.querySelector('#wb-cats-toggle')?.addEventListener('click', () => {
   applyPlannerCategoriesCollapsed(next);
   try { window.localStorage.setItem('dailyPlannerCategoriesCollapsed', next ? '1' : '0'); } catch { /* 忽略儲存限制 */ }
 });
+
+(() => {
+  const rightCol = document.querySelector('.wb-col-timeline');
+  if (!rightCol || rightCol.dataset.dropBound) return;
+  rightCol.dataset.dropBound = 'true';
+  const resolveTargetDate = () => {
+    const today = taipeiDateKey();
+    return selectedPlannerDateKey && selectedPlannerDateKey >= today ? selectedPlannerDateKey : today;
+  };
+  rightCol.addEventListener('dragover', (event) => {
+    if (!draggedTaskIdV2) return;
+    event.preventDefault();
+    const overSpecific = Boolean(event.target?.closest?.('.timeline-bucket, .v2-timeline-slot'));
+    rightCol.classList.toggle('is-drop-target', !overSpecific);
+    if (!overSpecific) {
+      const targetDate = resolveTargetDate();
+      setV2DragBanner(true, `拖曳中：${getV2DraggedTaskName()} → 放開加入${plannerDateLabel(targetDate)}`);
+    }
+  });
+  rightCol.addEventListener('dragleave', (event) => {
+    if (!rightCol.contains(event.relatedTarget)) {
+      rightCol.classList.remove('is-drop-target');
+    }
+  });
+  rightCol.addEventListener('drop', (event) => {
+    const taskId = draggedTaskIdV2 || event.dataTransfer?.getData('text/plain');
+    if (!taskId) return;
+    event.preventDefault();
+    rightCol.classList.remove('is-drop-target');
+    const task = tasks.find((t) => t.id === taskId);
+    const targetDate = resolveTargetDate();
+    resetV2DragState();
+    if (task) void moveTaskToDate(task, targetDate);
+  });
+})();
 (() => {
   let collapsed = false;
   try { collapsed = window.localStorage.getItem('dailyPlannerCategoriesCollapsed') === '1'; } catch { collapsed = false; }
