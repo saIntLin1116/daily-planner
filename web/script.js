@@ -2900,7 +2900,9 @@ function startUserData(user) {
   renderSchedules();
 
   stopTasksListener = onSnapshot(userCollection('tasks'), (snapshot) => {
-    tasks = snapshot.docs.map((item) => ({ id: item.id, ...item.data({ serverTimestamps: 'estimate' }) }));
+    tasks = snapshot.docs
+      .map((item) => ({ id: item.id, ...item.data({ serverTimestamps: 'estimate' }) }))
+      .filter((item) => !item.deletedAt);
     tasksReady = true;
     void syncPlannerGroupStatuses();
     updateAiPlanButton();
@@ -3184,7 +3186,10 @@ async function deleteTaskAndKeepCompletion(task) {
       }
     }
 
-    transaction.delete(taskRef);
+    transaction.update(taskRef, {
+      deletedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
   });
 }
 
@@ -3993,7 +3998,10 @@ scheduleForm.addEventListener('submit', async (event) => {
           });
           convertNotice = `已保留準備待辦「${nextTaskName}」供安排讀書日。`;
         } else {
-          await deleteDoc(doc(db, 'users', currentUser.uid, 'tasks', sourceTask.id));
+          await updateDoc(doc(db, 'users', currentUser.uid, 'tasks', sourceTask.id), {
+            deletedAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
           convertNotice = '已刪除原待辦。';
         }
       }

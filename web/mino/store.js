@@ -454,7 +454,8 @@ export function createMinoStore(onChange) {
             id: d.id,
             _collection: 'tasks',
             _fromStandard: true,
-          }));
+          }))
+          .filter((t) => !t.deletedAt);
         rebuildMergedTasks();
         emit();
       }),
@@ -947,7 +948,15 @@ export function createMinoStore(onChange) {
       return;
     }
     if (mode === 'firebase' && uid) {
-      await deleteDoc(userDoc(uid, taskCollectionForId(taskId), taskId));
+      const col = taskCollectionForId(taskId);
+      if (col === 'tasks') {
+        await updateDoc(userDoc(uid, 'tasks', taskId), {
+          deletedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await deleteDoc(userDoc(uid, col, taskId));
+      }
     }
   }
 
