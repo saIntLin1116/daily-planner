@@ -4451,3 +4451,43 @@ body.ui-v2 .wb-filter-pill.is-drop-target {
   transform: scale(1.06);
   box-shadow: 0 0 12px rgba(118, 188, 181, 0.4);
 }
+
+/* --- Desktop Horizontal Wheel Scrolling for Sidebar Misc & Category Items --- */
+@media (min-width: 701px) {
+  body.ui-v2 .wb-misc-item .v2-task-swipe-track,
+  body.ui-v2 .wb-subtask-card .v2-task-swipe-track {
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  body.ui-v2 .wb-misc-item .v2-task-swipe-track::-webkit-scrollbar,
+  body.ui-v2 .wb-subtask-card .v2-task-swipe-track::-webkit-scrollbar,
+  body.ui-v2 .wb-group-title-text::-webkit-scrollbar {
+    display: none;
+  }
+
+  body.ui-v2 .wb-misc-item .wb-misc-title-wrapper,
+  body.ui-v2 .wb-subtask-card .v2-task-main-pane {
+    flex: 1 0 auto;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  body.ui-v2 .wb-misc-item .wb-misc-title,
+  body.ui-v2 .wb-subtask-card .v2-task-title-row,
+  body.ui-v2 .wb-subtask-card .v2-task-title {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: nowrap;
+  }
+
+  body.ui-v2 .wb-group-title-text {
+    overflow-x: auto;
+    overflow-y: hidden;
+    text-overflow: clip;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+}

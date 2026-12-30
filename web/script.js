@@ -8120,3 +8120,14 @@ document.addEventListener('click', (event) => {
   }
   toggleHighlightedMiscTask(null);
 });
+
+document.addEventListener('wheel', (event) => {
+  const scroller = event.target?.closest?.('.wb-misc-item .v2-task-swipe-track, .wb-subtask-card .v2-task-swipe-track, .wb-group-title-text');
+  if (!scroller || scroller.scrollWidth <= scroller.clientWidth + 1) return;
+  const horizontalDelta = Math.abs(event.deltaX) > 0
+    ? event.deltaX
+    : (event.shiftKey ? event.deltaY : 0);
+  if (!horizontalDelta) return;
+  event.preventDefault();
+  scroller.scrollLeft += horizontalDelta;
+}, { passive: false });
